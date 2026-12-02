@@ -142,7 +142,7 @@ tr.red-row:hover td{background:rgba(255,68,68,.13);}
 <body>
 <div class="app">
   <header>
-    <div class="badge">FARMLEY LOGISTICS · v2026-12-02.5</div>
+    <div class="badge">FARMLEY LOGISTICS · v2026-12-02.6</div>
     <h1>Dispatch Plan Generator</h1>
     <p class="subtitle">Upload the daily dump — masters are already loaded — to generate today's plan with freight ranking</p>
   </header>
@@ -286,7 +286,7 @@ const CONDITIONS = [
   { sno:49, col:'Appt (Amazon Retail India, client_type Now)', rule:'LISTED 2026-11-05, REVISED 2026-11-24 (+ 7 → + 14). For customer_group Amazon Retail India with client_type Now, Appt = Sales_Order_Date + 14 days, in the preview and as a live formula in the downloaded file. This is delivered by the existing Appt rule (Condition 6), which gives Sales_Order_Date + 14 to every client_type Now row, so no separate logic was added. All other Appt logic is unchanged.' },
   { sno:50, col:'Origin (carried forward from Dispatch Plan_yesterday)', rule:'ADDED 2026-11-24. For customer_group Amazon Retail India, Vending, Category A or Telesales, the Origin in the output is the Origin that the Dispatch Plan_yesterday file (input 4) carries for the same CC (Sales_Order_No &amp; Item_Code). Matching is on CC only — there is no Sales_Order_No-only fallback, which would pull another line\'s Origin. Runs after every other Origin rule (Conditions 19-20, 23, 27, 28, 41, 46), so for these four groups the carried-forward Origin is what the row ends up with. If the CC is not in yesterday\'s file, its Origin cell is blank, or no Yesterday file was uploaded, the row keeps the Origin the existing rules computed — a new order is never blanked out. Every other customer_group is untouched. Runs before Day, so Day, charge weight, Rea, Expected Source, CFA Serviceability Check, Order Corrected Remark, Source Check, Group Key and the freight ranking all use this Origin, exactly as they do for the other Origin overrides. In the downloaded file the Origin cell is a live VLOOKUP into the Yesterday sheet (which now carries an Origin column) with the computed Origin as the fallback.' },
   { sno:51, col:'Priority (FTL — heavy Munchies order)', rule:'ADDED 2026-12-01. Per Sales_Order_No, the Boxes on that SO\'s Item_Group = Munchies rows are summed. When the total is 30 or more, every Munchies row of that SO gets Priority = "FTL" — but only where the Shipping State is one of 15: Andhra Pradesh, Karnataka, Kerala, Tamil Nadu, Telangana, Uttarakhand, Uttar Pradesh (UP), Punjab, Delhi, Jammu and Kashmir (J&amp;K), Himachal Pradesh (HP), Haryana, Rajasthan, Ladakh, Chandigarh. That is the CFA GGN and CFA BLR regions only — CFA MUM\'s states are excluded — and it is a list of its own, NOT the CFA Regions master, so adding a state there cannot silently widen this rule. Both the short forms and the Dump\'s full spellings are accepted. The SO\'s non-Munchies rows are never tagged, and the sum covers the SO\'s Munchies rows whatever their state; blank or non-numeric Boxes count as 0. FTL is written ONLY when Priority is still blank, so a Rea-FALSE reason (Condition 15) or a Quick Commerce mismatch reason (Condition 40) is never overwritten. Runs as a second pass after every row is built, since the SO total is not known before then, so no other column and no other condition changes. Shows in the preview and in the downloaded file.' },
-  { sno:52, col:'Distance from Origin', rule:'ADDED 2026-12-02, REBUILT 2026-12-02 on the FTL feasibility planner\'s method. New LAST column of the preview and the exported main sheet: the ROAD distance in kilometres from the origin\'s own point to the row\'s Shipping Pincode, as measured by OSRM (router.project-osrm.org), one call per origin against up to 90 destinations, retrying on HTTP 429 with a growing pause. Every figure in the column is a real measurement — a pair OSRM has not answered for is left blank, never approximated, so measured and guessed distances are never mixed in one column. Pincode coordinates come from pincodes.js, the India Post "All India _ Pincode" master bundled with the app (19,550 pincodes, one lat/lon each), so NOTHING is geocoded over the network — that is what makes Purnea work, OpenStreetMap having no entry for its postcode while India Post does. A pincode the master does not carry falls back to the mean of its 5-, then 4-, then 3-digit prefix, and the run log counts those. Origin points come from the editable "Origin Pincodes" master (Origin, Pincode, Latitude, Longitude), whose coordinates win over the pincode master because they are the actual dispatching points; move one and every distance measured from that origin is dropped and re-measured. The plan run never touches the network: it fills the column from this browser\'s cache and leaves the rest blank, so Generate is as fast and as offline-safe as before. The "Distances" button measures whatever is blank and caches it, so later runs are instant. Only pincodes are ever sent — no customer, address or order detail. Purely additive: no other column, condition or freight figure is touched.' },
+  { sno:52, col:'Distance from Origin', rule:'ADDED 2026-12-02, REBUILT 2026-12-02 on the FTL feasibility planner\'s method. New LAST column of the preview and the exported main sheet: the ROAD distance in kilometres from the origin\'s own point to the row\'s Shipping Pincode, as measured by OSRM (router.project-osrm.org), one call per origin against up to 90 destinations, retrying on HTTP 429 with a growing pause. Every figure is a real measurement — a pair OSRM cannot answer is left blank, never approximated, so measured and guessed distances are never mixed in one column. Pincode coordinates come from pincodes.js, the India Post "All India _ Pincode" master bundled with the app (19,550 pincodes), so NOTHING is geocoded over the network — that is what makes Purnea work, OpenStreetMap having no entry for its postcode while India Post does. A pincode the master does not carry falls back to the mean of its 5-, then 4-, then 3-digit prefix, counted in the run log. Origin points come from the editable "Origin Pincodes" master (Origin, Pincode, Latitude, Longitude), whose coordinates win over the pincode master because they are the actual dispatching points; move one and every distance measured from that origin is dropped and re-measured. TIMING: the plan is built and drawn from the cache alone, so the run is never held up by the network; Generate then measures whatever is missing and fills the column in, Export measures anything still missing before writing the workbook, and the "Distances" button does the same on demand — so the column is never silently empty. Measured pairs are cached in this browser, so only the first run that meets a new pincode costs anything. Only pincodes are ever sent — no customer, address or order detail. Purely additive: no other column, condition or freight figure is touched.' },
 ];
 
 /* ── CFA SKU master seed (Conditions 20, 27, 29-32) ────────────────────────
@@ -1831,6 +1831,16 @@ async function run() {
   document.getElementById('exportBtn').style.display='inline-block';
   document.getElementById('distBtn').style.display='inline-block';
   log(`✓ Done — ${result.length} rows generated`,'ok');
+
+  /* CONDITION 52: measure any road distances this browser has not got yet.
+     Deliberately AFTER the preview is on screen and the buttons are live, so
+     the plan itself is never held up by the network - this only fills the
+     Distance from Origin column in and redraws. It is seconds now that no
+     pincode is geocoded: one OSRM call covers up to 90 destinations, and
+     every pair is cached, so a second run measures nothing at all. If it
+     fails or the machine is offline the column simply stays blank and the
+     log says so; the plan is already complete either way. */
+  if (pendingDistancePairs().size) await fetchDistances();
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
@@ -2106,10 +2116,13 @@ function runFreight(rows) {
        deliberately NOT used here: a dispatch plan should not mix measured
        and guessed distances in one column.
 
-   The plan run itself never touches the network - it fills the column from
-   the cache and leaves the rest blank - so Generate is as fast and as
-   offline-safe as it ever was. The "Distances" button measures what is
-   blank.
+   When is it measured? The plan is built and drawn first, from the cache
+   alone, so the run itself is never held up by the network. Generate then
+   measures whatever is missing and fills the column in, and Export measures
+   anything still missing before it writes the workbook, so the column is
+   never silently empty. The "Distances" button does the same on demand.
+   Cached pairs cost nothing, so only the first run that sees a new pincode
+   pays anything at all.
 
    Origins come from the "Origin Pincodes" master, which carries each one's
    own Latitude/Longitude; those win over the pincode master, since they are
@@ -2611,8 +2624,21 @@ function buildAllPivotSheets(rows) {
   return sheets;
 }
 
-function exportToExcel() {
+async function exportToExcel() {
   if (!outputRows.length) return;
+
+  /* CONDITION 52: never ship a silently empty Distance column. Anything still
+     unmeasured - the run's attempt failed, the machine was offline then, or a
+     master has changed since - is measured now, before the workbook is built.
+     Cached pairs cost nothing, so this is usually instant. */
+  if (pendingDistancePairs().size) {
+    const btn = document.getElementById('exportBtn');
+    if (btn) { btn.disabled = true; btn.textContent = '⏳ Measuring distances…'; }
+    try { await fetchDistances(); }
+    finally { if (btn) { btn.disabled = false; btn.textContent = '⬇ Export Excel'; } }
+  }
+  /* Whatever the outcome, write what the preview is showing. */
+  applyDistances(outputRows);
 
   /* ── Column index map (0-based) for formula references ─────────────── */
   const colIdx = {};
