@@ -141,7 +141,7 @@ tr.red-row:hover td{background:rgba(255,68,68,.13);}
 <body>
 <div class="app">
   <header>
-    <div class="badge">FARMLEY LOGISTICS · v2026-12-02.2</div>
+    <div class="badge">FARMLEY LOGISTICS · v2026-12-02.3</div>
     <h1>Dispatch Plan Generator</h1>
     <p class="subtitle">Upload the daily dump — masters are already loaded — to generate today's plan with freight ranking</p>
   </header>
@@ -456,18 +456,20 @@ const CFA_REGIONS_SEED = [
    changes, and it is the only way Purnea works - OSM has no entry for its
    postcode, so looking it up returns nothing. Leave both blank for a new
    origin and its pincode is geocoded like any shipping pincode.
-   Each point below was reverse-geocoded on 2026-12-02 to confirm it lands in
-   the right town; two of the values supplied by the user did not, and the
-   pincode's own OpenStreetMap location is used for those instead:
-     Indore - supplied 20.676179, 77.053568 lands in Shivani, Akola,
-              MAHARASHTRA, about 290 km from Indore. Using pincode 452016.
-     Kundli - supplied 29.05, 76.91 lands in Juan, Sonipat (pincode 131024),
-              about 25 km from Kundli. Using pincode 131028.
-   Change either row in the Masters tab to override this. */
+   Every coordinate here is the one the user supplied on 2026-12-02 and
+   confirmed the same day. Each was reverse-geocoded against OpenStreetMap;
+   the town each one lands in is recorded beside it so the figures can be
+   traced later. Two do not land in the town their Origin is named after and
+   are kept at the user's instruction, as the dispatching point they chose:
+     Indore - 20.676179, 77.053568 is in Shivani (CT), Akola, Maharashtra,
+              roughly 290 km from Indore city.
+     Kundli - 29.05, 76.91 is in Juan, Sonipat (pincode 131024), roughly
+              25 km from Kundli.
+   Any of these is a one-cell change in the Masters tab. */
 const ORIGIN_PIN_SEED = [
   /* Origin        Pincode     Latitude      Longitude   */
-  ['Indore',      '452016', '22.7252458', '75.9232077'],  // from pincode 452016, see note above
-  ['Kundli',      '131028', '28.8747',    '77.1221'   ],  // from pincode 131028, see note above
+  ['Indore',      '452016', '20.676179',  '77.053568' ],  // lands in Shivani, Akola, Maharashtra
+  ['Kundli',      '131028', '29.05',      '76.91'     ],  // lands in Juan, Sonipat, Haryana
   ['CFA (GGN)',   '122105', '28.212',     '76.9512'   ],  // lands in Taoru, Nuh, Haryana
   ['Purnea',      '854303', '25.777139',  '87.475255' ],  // lands in Purnia, Bihar
   ['Rebela',      '637205', '11.39461',   '77.9450983'],  // lands in Tiruchengode, Namakkal
