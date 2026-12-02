@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Dispatch Plan Generator — Farmley</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="pincodes.js"></script>
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Montserrat:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;700&display=swap');
 :root{
@@ -141,7 +142,7 @@ tr.red-row:hover td{background:rgba(255,68,68,.13);}
 <body>
 <div class="app">
   <header>
-    <div class="badge">FARMLEY LOGISTICS · v2026-12-02.3</div>
+    <div class="badge">FARMLEY LOGISTICS · v2026-12-02.4</div>
     <h1>Dispatch Plan Generator</h1>
     <p class="subtitle">Upload the daily dump — masters are already loaded — to generate today's plan with freight ranking</p>
   </header>
@@ -285,7 +286,7 @@ const CONDITIONS = [
   { sno:49, col:'Appt (Amazon Retail India, client_type Now)', rule:'LISTED 2026-11-05, REVISED 2026-11-24 (+ 7 → + 14). For customer_group Amazon Retail India with client_type Now, Appt = Sales_Order_Date + 14 days, in the preview and as a live formula in the downloaded file. This is delivered by the existing Appt rule (Condition 6), which gives Sales_Order_Date + 14 to every client_type Now row, so no separate logic was added. All other Appt logic is unchanged.' },
   { sno:50, col:'Origin (carried forward from Dispatch Plan_yesterday)', rule:'ADDED 2026-11-24. For customer_group Amazon Retail India, Vending, Category A or Telesales, the Origin in the output is the Origin that the Dispatch Plan_yesterday file (input 4) carries for the same CC (Sales_Order_No &amp; Item_Code). Matching is on CC only — there is no Sales_Order_No-only fallback, which would pull another line\'s Origin. Runs after every other Origin rule (Conditions 19-20, 23, 27, 28, 41, 46), so for these four groups the carried-forward Origin is what the row ends up with. If the CC is not in yesterday\'s file, its Origin cell is blank, or no Yesterday file was uploaded, the row keeps the Origin the existing rules computed — a new order is never blanked out. Every other customer_group is untouched. Runs before Day, so Day, charge weight, Rea, Expected Source, CFA Serviceability Check, Order Corrected Remark, Source Check, Group Key and the freight ranking all use this Origin, exactly as they do for the other Origin overrides. In the downloaded file the Origin cell is a live VLOOKUP into the Yesterday sheet (which now carries an Origin column) with the computed Origin as the fallback.' },
   { sno:51, col:'Priority (FTL — heavy Munchies order)', rule:'ADDED 2026-12-01. Per Sales_Order_No, the Boxes on that SO\'s Item_Group = Munchies rows are summed. When the total is 30 or more, every Munchies row of that SO gets Priority = "FTL" — but only where the Shipping State is one of 15: Andhra Pradesh, Karnataka, Kerala, Tamil Nadu, Telangana, Uttarakhand, Uttar Pradesh (UP), Punjab, Delhi, Jammu and Kashmir (J&amp;K), Himachal Pradesh (HP), Haryana, Rajasthan, Ladakh, Chandigarh. That is the CFA GGN and CFA BLR regions only — CFA MUM\'s states are excluded — and it is a list of its own, NOT the CFA Regions master, so adding a state there cannot silently widen this rule. Both the short forms and the Dump\'s full spellings are accepted. The SO\'s non-Munchies rows are never tagged, and the sum covers the SO\'s Munchies rows whatever their state; blank or non-numeric Boxes count as 0. FTL is written ONLY when Priority is still blank, so a Rea-FALSE reason (Condition 15) or a Quick Commerce mismatch reason (Condition 40) is never overwritten. Runs as a second pass after every row is built, since the SO total is not known before then, so no other column and no other condition changes. Shows in the preview and in the downloaded file.' },
-  { sno:52, col:'Distance from Origin', rule:'ADDED 2026-12-02. New LAST column of the preview and the exported main sheet: the road distance in kilometres from the origin\'s own pincode to the row\'s Shipping Pincode. Origin pincodes are Indore 452016, Kundli 131028, CFA (GGN) 122105, Purnea 854303, Rebela 637205, CFA (MUM) 421302, CFA (BLR) 562114, UD Foods 201001 — held in a new editable "Origin Pincodes" table in the Masters tab, so a new origin is a row there rather than a code change. That table also carries each origin\'s Latitude and Longitude, which are the route start: the eight origins are therefore never geocoded, which is both faster and the only way Purnea works, since OpenStreetMap has no entry for its postcode. Edit a coordinate there and every distance measured from that origin is dropped and re-measured on the next click. Leave both blank on a new origin and its pincode is geocoded like any shipping pincode. Measured with free open-source services: Nominatim (OpenStreetMap) resolves each 6-digit pincode to a lat/lon, then OSRM returns road km, one call per origin against up to 90 destinations. India\'s postcode coverage in OpenStreetMap is incomplete, so a SHIPPING pincode OSM does not know falls back to its Facility City from the Logistics Master ("Purnia, Bihar, India"), which is a town centroid rather than a postcode centroid; the run log says how many rows were measured that way. The plan run itself reads ONLY the local cache and never the network, so Generate is exactly as fast as before and still works offline — an unmeasured pair is left blank. The "Distances" button next to Export measures whatever is blank, caches it in this browser for good, and refills the column; Nominatim allows one lookup per second, so the first click on a large plan takes a few minutes and later runs are instant. Only the two pincodes are ever sent — no customer, address or order detail. A row with no origin pincode, a Shipping Pincode that is not 6 digits, a pincode unknown to OpenStreetMap, or no road route stays blank. Purely additive: no other column, condition or freight figure is touched.' },
+  { sno:52, col:'Distance from Origin / Distance Basis', rule:'ADDED 2026-12-02, REBUILT 2026-12-02 on the FTL feasibility planner\'s method. Two new LAST columns of the preview and the exported main sheet. "Distance from Origin" is the distance in kilometres from the origin\'s own point to the row\'s Shipping Pincode; "Distance Basis" says how that figure was arrived at — "Road (OSRM)" for a measured road distance, or "Estimate × 1.3" for a straight-line distance scaled by the same 1.3 road factor the FTL planner uses. Pincode coordinates come from pincodes.js, the India Post "All India _ Pincode" master bundled with the app (19,550 pincodes, one lat/lon each), so NOTHING is geocoded over the network — that is what makes Purnea work, OpenStreetMap having no entry for its postcode while India Post does. A pincode the master does not carry falls back to the mean of its 5-, then 4-, then 3-digit prefix, flagged in the Basis column. Origin points come from the editable "Origin Pincodes" master (Origin, Pincode, Latitude, Longitude), whose coordinates win over the pincode master because they are the actual dispatching points; move one and every distance measured from that origin is dropped and re-measured. The plan run never touches the network, so Generate is as fast and as offline-safe as before and every row with two known pincodes gets a number straight away. The "Distances" button upgrades the estimates to road km from OSRM (router.project-osrm.org), one call per origin against up to 90 destinations, retrying on HTTP 429 with a growing pause, and caches every pair in this browser so later runs are instant. Only pincodes are ever sent — no customer, address or order detail. A row with no origin or a Shipping Pincode that is not six digits stays blank. Purely additive: no other column, condition or freight figure is touched.' },
 ];
 
 /* ── CFA SKU master seed (Conditions 20, 27, 29-32) ────────────────────────
@@ -451,11 +452,10 @@ const CFA_REGIONS_SEED = [
    Origins are matched with canonOrigin(), so the dispatch-plan spelling
    "CFA (GGN)" finds the "CFA GGN" row and Purnea/Purnia are the same place.
 
-   Latitude/Longitude are the route start. Supplied here so the eight origins
-   are never geocoded at all: it is faster, it cannot drift when OpenStreetMap
-   changes, and it is the only way Purnea works - OSM has no entry for its
-   postcode, so looking it up returns nothing. Leave both blank for a new
-   origin and its pincode is geocoded like any shipping pincode.
+   Latitude/Longitude are the route start, and win over the bundled pincode
+   master: they are the dispatching point someone chose, not a postcode
+   centroid. Leave both blank on a new origin and its pincode is looked up in
+   the bundled master (pincodes.js) instead.
    Every coordinate here is the one the user supplied on 2026-12-02 and
    confirmed the same day. Each was reverse-geocoded against OpenStreetMap;
    the town each one lands in is recorded beside it so the figures can be
@@ -1809,10 +1809,10 @@ async function run() {
      offline-safe as it was before. The "Distances" button measures whatever
      is still blank and refills the column. */
   const distStat = applyDistances(result);
-  log(`Distance from Origin: ${distStat.filled} rows filled from cache`
-    + (distStat.missing ? ` · ${distStat.missing} origin→pincode pairs not measured yet `
-      + `(click "Distances" to fetch them)` : '')
-    + (distStat.noPin ? ` · ${distStat.noPin} rows have no usable origin or shipping pincode` : ''),
+  log(`Distance from Origin: ${distStat.road} rows on measured road km · ${distStat.est} on a `
+    + `straight-line estimate`
+    + (distStat.missing ? ` (click "Distances" to measure ${distStat.missing} pair(s))` : '')
+    + (distStat.blank ? ` · ${distStat.blank} rows have no usable origin or shipping pincode` : ''),
     distStat.missing ? 'info' : 'ok');
 
   const cfaGurgaonCount = result.filter(r => r.Origin === 'CFA (GGN)').length;
@@ -2079,54 +2079,103 @@ function runFreight(rows) {
 /* ══════════════════════════════════════════════════════════════════════════
    CONDITION 52: DISTANCE FROM ORIGIN — road km over OpenStreetMap data
 
-   "Distance from Origin" is the driving distance from the origin's own
-   pincode to the row's Shipping Pincode, in kilometres, measured with two
-   free open-source services:
+   "Distance from Origin" is the distance from the origin's own point to the
+   row's Shipping Pincode, in kilometres, and "Distance Basis" says how that
+   number was arrived at. The method follows the FTL feasibility planner
+   (jatothr-lgtm/farmley-ftl-feasibility), which solved the same problem:
 
-     • Nominatim (OpenStreetMap) turns a 6-digit pincode into a lat/lon.
-     • OSRM (router.project-osrm.org) returns the road distance between
-       those points. Its /table service answers one origin against many
-       destinations in a single request, so a whole plan costs a few calls.
+     • pincodes.js is that app's bundled pincode master, built from India
+       Post's "All India _ Pincode" list - 19,550 pincodes, one lat/lon each,
+       the mean of the post-office points after dropping out-of-India values
+       and anything more than 0.3 deg from the pincode median. It ships with
+       the app, so NO pincode is ever geocoded over the network. That is what
+       makes Purnea work: OpenStreetMap has no entry for its postcode, but
+       India Post does. Rebuild it with scripts/build_pincodes.py.
+     • A pincode the master does not carry falls back to the average of its
+       5-, then 4-, then 3-digit prefix, so a brand-new pincode still lands
+       in the right area instead of being blank.
+     • Every row gets a straight-line (haversine) distance x 1.3 immediately,
+       with no network at all - the same EST_FACTOR the FTL planner uses.
+     • The "Distances" button upgrades those to real road km from OSRM
+       (router.project-osrm.org), whose /table service answers one origin
+       against many destinations in a single call. Results are cached per
+       origin/destination pincode pair in this browser, so later runs are
+       instant. Retries on HTTP 429 with a growing pause, exactly as the FTL
+       planner does, because the public server throttles.
 
-   Both are public, rate-limited community services, so the work is split in
-   two deliberately:
+   So the column is never empty when both pincodes are known, and the Basis
+   column always says whether a figure is measured road km or an estimate.
+   The plan run itself never touches the network: Generate is as fast and as
+   offline-safe as it ever was.
 
-     applyDistances()  runs inside the plan as a second pass and reads ONLY
-                       the local cache — no network at all. Generate is
-                       therefore exactly as fast as before and still works
-                       with no internet; an unmeasured pair is simply blank.
-     fetchDistances()  runs only when the user clicks "Distances", measures
-                       what is missing, caches it in this browser for good,
-                       then refills the column and redraws the table.
-
-   Nothing but the two pincodes ever leaves the browser — no customer, no
-   address, no order. Nominatim's policy is one request per second, so the
-   first click on a large plan takes a while; every pincode it resolves is
-   cached, so later runs reuse it and cost nothing.
+   Origins come from the "Origin Pincodes" master, which carries each one's
+   own Latitude/Longitude; those win over the pincode master, since they are
+   the actual dispatching points. Only pincodes are ever sent to OSRM - no
+   customer, address or order detail leaves the browser.
 ══════════════════════════════════════════════════════════════════════════ */
-const DIST_COL        = 'Distance from Origin';
-const DIST_LS_KEY     = 'farmley.dispatch.distance.v1';
-const NOMINATIM_URL   = 'https://nominatim.openstreetmap.org/search';
-const OSRM_TABLE_URL  = 'https://router.project-osrm.org/table/v1/driving/';
-const OSRM_CHUNK      = 90;    // destinations per /table call (demo server caps at 100 coords)
-const NOMINATIM_GAP   = 1100;  // ms between geocodes — their policy is 1 req/sec
-const OSRM_GAP        = 400;   // ms between routing calls — courtesy to a free server
+const DIST_COL       = 'Distance from Origin';
+const DIST_BASIS_COL = 'Distance Basis';
+const DIST_LS_KEY    = 'farmley.dispatch.distance.v2';   // v1 was the Nominatim-era cache
+const OSRM_TABLE_URL = 'https://router.project-osrm.org/table/v1/driving/';
+const OSRM_CHUNK     = 90;    // destinations per /table call (demo server caps at 100 coords)
+const OSRM_GAP       = 250;   // ms between calls - the FTL planner's courtesy pause
+const OSRM_TRIES     = 4;     // attempts per call, backing off on HTTP 429
+const EST_FACTOR     = 1.3;   // straight line -> road estimate, as in the FTL planner
+const R_EARTH = 6371, RAD = Math.PI / 180;
 
-/* { geo: { "452016": [lat, lon] | null }, km: { "452016|110001": 1234.5 | null } }
-   null means "asked and there is no answer" (pincode unknown to OSM, or no
-   road route) and is kept so it is not asked again; a network failure is NOT
-   cached, so clicking again retries it. */
-let distCache = { geo:{}, km:{}, approx:{} };
+function hav(la1, lo1, la2, lo2) {
+  const x = Math.sin((la2 - la1) * RAD / 2) ** 2
+          + Math.cos(la1 * RAD) * Math.cos(la2 * RAD) * Math.sin((lo2 - lo1) * RAD / 2) ** 2;
+  return 2 * R_EARTH * Math.asin(Math.min(1, Math.sqrt(x)));
+}
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+/* A pincode is only usable when it really is six digits. Excel hands numeric
+   pincodes back as "110001.0" often enough to be worth stripping. */
+const pinOf = v => {
+  const s = String(v ?? '').trim().replace(/\.0+$/, '').replace(/\D/g, '');
+  return s.length === 6 ? s : '';
+};
+
+/* ── Bundled pincode master (pincodes.js), parsed once on first use ──────
+   "pin,lat,lon,stateIdx,districtIdx|..." -> Map plus 5/4/3-digit prefix means. */
+let PIN_GEO = null, PIN_PREFIX = null;
+function buildPinIndex() {
+  if (PIN_GEO) return;
+  PIN_GEO = new Map(); PIN_PREFIX = { 5:new Map(), 4:new Map(), 3:new Map() };
+  const src = (window.PINCODE_DEFAULT && window.PINCODE_DEFAULT.rows) || '';
+  if (!src) { console.warn('pincodes.js did not load - distances will rely on the origin master only'); return; }
+  src.split('|').forEach(rec => {
+    const f = rec.split(',');
+    const pin = f[0], la = parseFloat(f[1]), lo = parseFloat(f[2]);
+    if (!pin || isNaN(la) || isNaN(lo)) return;
+    PIN_GEO.set(pin, [la, lo]);
+    for (const k of [5,4,3]) {
+      const key = pin.slice(0,k), a = PIN_PREFIX[k].get(key) || [0,0,0];
+      a[0] += la; a[1] += lo; a[2]++; PIN_PREFIX[k].set(key, a);
+    }
+  });
+}
+
+/* pincode -> { ll:[lat,lon], exact:true|false }, or null when nothing matches. */
+function locatePin(pin) {
+  if (!pin) return null;
+  buildPinIndex();
+  const hit = PIN_GEO.get(pin);
+  if (hit) return { ll: hit, exact: true };
+  for (const k of [5,4,3]) {
+    const a = PIN_PREFIX[k].get(pin.slice(0,k));
+    if (a && a[2]) return { ll: [a[0]/a[2], a[1]/a[2]], exact: false };
+  }
+  return null;
+}
+
+/* ── Road-distance cache: { "originPin|destPin": km } ─────────────────
+   null means "asked and OSRM found no route", and is kept so it is not asked
+   again; a network failure is never cached, so a later click retries it. */
+let distCache = { km:{}, originLL:{} };
 try {
   const rawDist = localStorage.getItem(DIST_LS_KEY);
-  if (rawDist) {
-    const p = JSON.parse(rawDist) || {};
-    distCache = { geo:p.geo||{}, km:p.km||{}, approx:p.approx||{} };
-    /* A geo entry of null means "OpenStreetMap had no answer last time". Drop
-       those on load so the city fallback below gets a chance at them; the
-       measured distances in .km are untouched and still cost nothing. */
-    Object.keys(distCache.geo).forEach(k => { if (!distCache.geo[k]) delete distCache.geo[k]; });
-  }
+  if (rawDist) { const p = JSON.parse(rawDist) || {}; distCache = { km:p.km||{}, originLL:p.originLL||{} }; }
 } catch (e) { console.warn('Distance cache unreadable, starting empty:', e); }
 
 function saveDistCache() {
@@ -2135,143 +2184,81 @@ function saveDistCache() {
                 + 'numbers, but they will be measured again next time','warn'); }
 }
 
-const sleep = ms => new Promise(r => setTimeout(r, ms));
-/* A pincode is only usable when it really is six digits. */
-const pinOf = v => { const n = String(v ?? '').replace(/[^0-9]/g, ''); return n.length === 6 ? n : ''; };
-
-/* canonOrigin(origin) -> pincode, from the editable "Origin Pincodes" master
-   (falls back to ORIGIN_PIN_SEED when that table is empty). First row wins. */
-function originPinMap() {
-  const rows = (masters && masters.originPin && masters.originPin.length)
-    ? masters.originPin
-    : ORIGIN_PIN_SEED.map(a => ({ Origin:a[0], Pincode:a[1] }));
-  const out = {};
-  rows.forEach(r => {
-    const o = canonOrigin(r.Origin), p = pinOf(r.Pincode);
-    if (o && p && out[o] === undefined) out[o] = p;
-  });
-  return out;
-}
-
-/* Fills DIST_COL from the cache only. Returns what it could and could not do
-   so run() and fetchDistances() can report it. Never touches the network. */
-function applyDistances(rows) {
-  seedOriginGeoFromMaster();
-  const OP = originPinMap();
-  let filled = 0, noPin = 0;
-  const missing = new Set();
-  rows.forEach(r => {
-    const op = OP[canonOrigin(r.Origin)], dp = pinOf(r['Shipping Pincode']);
-    if (!op || !dp) { r[DIST_COL] = ''; noPin++; return; }
-    const km = distCache.km[op + '|' + dp];
-    if (km === undefined || km === null) { r[DIST_COL] = ''; missing.add(op + '|' + dp); return; }
-    r[DIST_COL] = km; filled++;
-  });
-  return { filled, noPin, missing: missing.size };
-}
-
-/* The "Origin Pincodes" master carries each origin's own Latitude/Longitude,
-   so an origin is never geocoded - which is what makes Purnea work, OSM
-   having no entry for its postcode. Those coordinates are authoritative:
-   they are written into the geo cache before anything is looked up, and if
-   one has been edited since the last run, every road distance measured from
-   that origin is dropped so the next fetch re-measures it.
-   A row with no usable coordinates is left alone and its pincode is geocoded
-   like any other. */
-function seedOriginGeoFromMaster() {
+/* ── Origins ────────────────────────────────────────────────
+   canonOrigin(origin) -> { pin, ll }. The master's own Latitude/Longitude is
+   authoritative - it is the dispatching point someone chose, not a postcode
+   centroid. A row with no coordinates falls back to its pincode in the
+   bundled master. Moving an origin invalidates every distance measured from
+   it, so the next click re-measures. */
+function originIndex() {
   const rows = (masters && masters.originPin && masters.originPin.length)
     ? masters.originPin
     : ORIGIN_PIN_SEED.map(a => ({ Origin:a[0], Pincode:a[1], Latitude:a[2], Longitude:a[3] }));
-  /* A master stored in this browser before Latitude/Longitude existed has
-     neither column. Fall back to the seed's coordinates for an origin we
-     still recognise, so such a browser is not left geocoding Purnea - which
-     OpenStreetMap cannot answer - until someone reloads the master. */
   const seedLL = {};
   ORIGIN_PIN_SEED.forEach(a => { seedLL[canonOrigin(a[0])] = [parseFloat(a[2]), parseFloat(a[3])]; });
-  let changed = 0;
+  const out = {};
+  let moved = 0;
   rows.forEach(r => {
-    const pin = pinOf(r.Pincode);
+    const key = canonOrigin(r.Origin), pin = pinOf(r.Pincode);
+    if (!key || out[key] !== undefined) return;
     let la = parseFloat(r.Latitude), lo = parseFloat(r.Longitude);
     if (isNaN(la) || isNaN(lo)) {
-      const s = seedLL[canonOrigin(r.Origin)];
+      /* No coordinates on the row: a master saved before those columns
+         existed, or a new origin. Use the seed's point, else the pincode. */
+      const s = seedLL[key] || (locatePin(pin) || {}).ll;
       if (s) { la = s[0]; lo = s[1]; }
     }
     if (!pin || isNaN(la) || isNaN(lo)) return;
-    const had = distCache.geo[pin];
-    if (had && Math.abs(had[0] - la) < 1e-6 && Math.abs(had[1] - lo) < 1e-6) return;
-    if (had) {   // moved: anything measured from here is now stale
-      Object.keys(distCache.km).forEach(k => { if (k.indexOf(pin + '|') === 0) delete distCache.km[k]; });
-      changed++;
+    out[key] = { pin, ll:[la, lo] };
+    const was = distCache.originLL[pin];
+    if (!was || Math.abs(was[0]-la) > 1e-6 || Math.abs(was[1]-lo) > 1e-6) {
+      if (was) {   // the origin moved: everything measured from here is stale
+        Object.keys(distCache.km).forEach(k => { if (k.indexOf(pin + '|') === 0) delete distCache.km[k]; });
+        moved++;
+      }
+      distCache.originLL[pin] = [la, lo];
     }
-    distCache.geo[pin] = [la, lo];
-    delete distCache.approx[pin];
   });
-  if (changed) log(`Distances: ${changed} origin coordinate(s) changed in the master — their measured `
+  if (moved) log(`Distances: ${moved} origin coordinate(s) changed in the master — their measured `
     + `distances were dropped and will be re-measured`, 'info');
+  return out;
 }
 
-/* Every (origin pincode, shipping pincode) pair in the plan that has no
-   cached road distance yet. */
+/* ── Fill the two columns. No network, ever. ───────────────────────
+   Cached road km when there is one, otherwise straight line x EST_FACTOR so
+   the column is useful straight away; Distance Basis says which. */
+function applyDistances(rows) {
+  const OI = originIndex();
+  let road = 0, est = 0, blank = 0;
+  const missing = new Set();
+  rows.forEach(r => {
+    const o = OI[canonOrigin(r.Origin)], dp = pinOf(r['Shipping Pincode']);
+    const d = dp ? locatePin(dp) : null;
+    if (!o || !d) { r[DIST_COL] = ''; r[DIST_BASIS_COL] = ''; blank++; return; }
+    const km = distCache.km[o.pin + '|' + dp];
+    if (typeof km === 'number') {
+      r[DIST_COL] = km; r[DIST_BASIS_COL] = 'Road (OSRM)'; road++; return;
+    }
+    const straight = hav(o.ll[0], o.ll[1], d.ll[0], d.ll[1]) * EST_FACTOR;
+    r[DIST_COL] = Math.round(straight * 10) / 10;
+    r[DIST_BASIS_COL] = km === null
+      ? 'Estimate × 1.3 (no road route)'
+      : (d.exact ? 'Estimate × 1.3' : 'Estimate × 1.3 (pincode approximated)');
+    est++;
+    if (km === undefined) missing.add(o.pin + '|' + dp);
+  });
+  return { road, est, blank, missing: missing.size };
+}
+
+/* Every (origin pincode, shipping pincode) pair with no road distance yet. */
 function pendingDistancePairs() {
-  const OP = originPinMap();
+  const OI = originIndex();
   const pairs = new Set();
   outputRows.forEach(r => {
-    const op = OP[canonOrigin(r.Origin)], dp = pinOf(r['Shipping Pincode']);
-    if (op && dp && distCache.km[op + '|' + dp] === undefined) pairs.add(op + '|' + dp);
+    const o = OI[canonOrigin(r.Origin)], dp = pinOf(r['Shipping Pincode']);
+    if (o && dp && locatePin(dp) && distCache.km[o.pin + '|' + dp] === undefined) pairs.add(o.pin + '|' + dp);
   });
   return pairs;
-}
-
-/* One Nominatim query -> [lat, lon], null when it has no match, or undefined
-   on a network/HTTP failure (so the caller can retry rather than cache it). */
-async function nominatimOne(params) {
-  try {
-    const res = await fetch(NOMINATIM_URL + '?format=jsonv2&limit=1&countrycodes=in&' + params,
-                            { headers: { 'Accept':'application/json' } });
-    if (!res.ok) throw new Error('HTTP ' + res.status);
-    const js = await res.json();
-    const hit = Array.isArray(js) && js[0];
-    return hit ? [parseFloat(hit.lat), parseFloat(hit.lon)] : null;
-  } catch (e) { return undefined; }
-}
-
-/* "Facility City, Facility State" for a pincode, from the Logistics Master
-   already loaded for the freight engine. Used only as a fallback below. */
-function cityForPincode(pin) {
-  const want = String(parseInt(pin, 10));
-  const hit = (masters && masters.pincode || []).find(r =>
-    String(parseInt(r['Shipping Pincode'], 10)) === want && String(r['Facility City'] || '').trim());
-  if (!hit) return '';
-  const city = String(hit['Facility City'] || '').trim();
-  const st   = String(hit['Facility State'] || '').trim();
-  return st ? city + ', ' + st + ', India' : city + ', India';
-}
-
-/* Pincode -> [lat, lon], in two steps:
-     1. the postcode itself, which is what OpenStreetMap is asked for first;
-     2. if OSM does not know that postcode, the pincode's Facility City from
-        the Logistics Master ("Purnia, Bihar, India"). India's postcode
-        coverage in OSM is incomplete - 854326 (Purnea) is one real example -
-        and a town centroid is far better than a blank cell. Pincodes
-        resolved this way are recorded in distCache.approx so the run can
-        say how many are town-level rather than postcode-level.
-   Returns undefined on a network failure (never cached) and null when both
-   steps come back empty. */
-async function geocodePincode(pin) {
-  if (distCache.geo[pin] !== undefined) return distCache.geo[pin];
-  let hit = await nominatimOne('postalcode=' + encodeURIComponent(pin));
-  if (hit === undefined) return undefined;
-  if (hit === null) {
-    const q = cityForPincode(pin);
-    if (q) {
-      await sleep(NOMINATIM_GAP);                 // still one request per second
-      hit = await nominatimOne('q=' + encodeURIComponent(q));
-      if (hit === undefined) return undefined;
-      if (hit) distCache.approx[pin] = 1;
-    }
-  }
-  distCache.geo[pin] = hit || null;
-  return distCache.geo[pin];
 }
 
 async function fetchDistances() {
@@ -2279,74 +2266,58 @@ async function fetchDistances() {
   const btn = document.getElementById('distBtn');
   if (btn) { btn.disabled = true; btn.textContent = '⏳ Measuring…'; }
   try {
-    seedOriginGeoFromMaster();   // origins come from the master, never from a lookup
+    const OI = originIndex();
     const pairs = pendingDistancePairs();
     if (!pairs.size) {
       const r0 = applyDistances(outputRows); renderTable(outputRows);
-      log(`Distances: already measured — ${r0.filled} rows filled from this browser’s cache`, 'ok');
+      log(`Distances: every pair is already measured — ${r0.road} rows on road km`, 'ok');
       return;
     }
-    const pins = new Set();
-    pairs.forEach(k => { const a = k.split('|'); pins.add(a[0]); pins.add(a[1]); });
-    const toGeo = Array.from(pins).filter(p => distCache.geo[p] === undefined);
-    log(`Distances: ${pairs.size} origin→pincode pairs to measure · ${toGeo.length} pincodes to locate`
-      + (toGeo.length ? ` (OpenStreetMap allows one lookup per second, so roughly `
-        + `${Math.max(1, Math.round(toGeo.length * NOMINATIM_GAP / 60000))} min)` : ''), 'info');
-
-    /* ── Step 1: pincode → lat/lon, strictly one request per second ── */
-    let geoFail = 0, geoNone = 0, geoCity = 0;
-    for (let i = 0; i < toGeo.length; i++) {
-      const g = await geocodePincode(toGeo[i]);
-      if (g === undefined) geoFail++;
-      else if (g === null) geoNone++;
-      else if (distCache.approx[toGeo[i]]) geoCity++;
-      if ((i + 1) % 25 === 0) log(`Distances: located ${i + 1}/${toGeo.length} pincodes…`, 'info');
-      if (i < toGeo.length - 1) await sleep(NOMINATIM_GAP);
-    }
-    if (toGeo.length) saveDistCache();
-
-    /* ── Step 2: one OSRM /table call per origin per chunk of destinations ── */
+    /* One job per origin per block of destinations. */
     const byOrigin = {};
-    pairs.forEach(k => {
-      const a = k.split('|'), o = a[0], d = a[1];
-      if (!distCache.geo[o] || !distCache.geo[d]) return;   // unlocatable end, stays blank
-      (byOrigin[o] = byOrigin[o] || []).push(d);
+    pairs.forEach(k => { const a = k.split('|'); (byOrigin[a[0]] = byOrigin[a[0]] || []).push(a[1]); });
+    const jobs = [];
+    Object.keys(byOrigin).forEach(o => {
+      for (let i = 0; i < byOrigin[o].length; i += OSRM_CHUNK)
+        jobs.push({ o, dests: byOrigin[o].slice(i, i + OSRM_CHUNK) });
     });
-    const ll = p => distCache.geo[p][1] + ',' + distCache.geo[p][0];   // OSRM wants lon,lat
-    let measured = 0, routeFail = 0, noRoute = 0;
-    for (const o of Object.keys(byOrigin)) {
-      const dests = byOrigin[o];
-      for (let i = 0; i < dests.length; i += OSRM_CHUNK) {
-        const chunk = dests.slice(i, i + OSRM_CHUNK);
-        const coords = [o].concat(chunk).map(ll).join(';');
+    log(`Distances: ${pairs.size} origin→pincode pairs to measure in ${jobs.length} call(s) to OSRM`, 'info');
+
+    const llOf = pin => { const o = distCache.originLL[pin]; if (o) return o; const l = locatePin(pin); return l && l.ll; };
+    let measured = 0, noRoute = 0, failed = 0, done = 0;
+    for (const job of jobs) {
+      const oll = llOf(job.o);
+      const coords = [oll].concat(job.dests.map(llOf))
+        .map(p => p[1].toFixed(5) + ',' + p[0].toFixed(5)).join(';');
+      let ok = false;
+      for (let attempt = 0; attempt < OSRM_TRIES && !ok; attempt++) {
         try {
           const res = await fetch(OSRM_TABLE_URL + coords + '?sources=0&annotations=distance');
-          if (!res.ok) throw new Error('HTTP ' + res.status);
+          if (res.status === 429) { await sleep(1500 * (attempt + 1)); continue; }   // throttled, back off
           const js = await res.json();
+          if (js.code && js.code !== 'Ok') throw new Error(js.message || js.code);
           const row = js && js.distances && js.distances[0];
-          if (!row) throw new Error((js && js.message) || 'no distances in the reply');
-          chunk.forEach((d, j) => {
+          if (!row) throw new Error('no distances in the reply');
+          job.dests.forEach((d, j) => {
             const m = row[j + 1];
-            if (typeof m === 'number') { distCache.km[o + '|' + d] = Math.round(m / 100) / 10; measured++; }
-            else { distCache.km[o + '|' + d] = null; noRoute++; }
+            if (typeof m === 'number') { distCache.km[job.o + '|' + d] = Math.round(m / 100) / 10; measured++; }
+            else { distCache.km[job.o + '|' + d] = null; noRoute++; }
           });
-        } catch (e) {
-          routeFail += chunk.length;
-          log(`Distances: a routing call failed (${e.message}) — those rows stay blank, click again to retry`, 'warn');
-        }
-        await sleep(OSRM_GAP);
+          ok = true;
+        } catch (e) { console.warn('OSRM', e); await sleep(1200); }
       }
+      if (!ok) failed += job.dests.length;
+      done++;
+      if (jobs.length > 3 && done % 5 === 0) log(`Distances: ${done}/${jobs.length} calls done…`, 'info');
+      await sleep(OSRM_GAP);
     }
     saveDistCache();
 
     const r = applyDistances(outputRows);
     renderTable(outputRows);
-    log(`Distances: ${measured} pairs measured · ${r.filled} rows filled`
-      + (r.missing  ? ` · ${r.missing} pairs still blank` : '')
-      + (geoNone    ? ` · ${geoNone} pincodes unknown to OpenStreetMap` : '')
-      + (geoCity    ? ` · ${geoCity} located by town, their pincode not being in OpenStreetMap` : '')
-      + (noRoute    ? ` · ${noRoute} pairs with no road route` : '')
-      + (geoFail + routeFail ? ` · ${geoFail + routeFail} network failures (click again to retry)` : ''), 'ok');
+    log(`Distances: ${measured} pairs measured · ${r.road} rows on road km · ${r.est} still estimated`
+      + (noRoute ? ` · ${noRoute} pairs with no road route` : '')
+      + (failed  ? ` · ${failed} pairs failed after ${OSRM_TRIES} tries (click again to retry)` : ''), 'ok');
   } catch (e) {
     log('Distances: ' + e.message, 'err');
   } finally {
@@ -2361,7 +2332,7 @@ const PREVIEW_COLS = [
   'Pending Kgs','Origin','Group Key','Shipping State','Day','Customer','Item_Code','Branch',
   'Rea','Is CFA','Expected Source','CFA Serviceability Check','Order Corrected Remark',
   'Source Check','charge weight','Lowest 1','Lowest Score 1','Lowest 2','Lowest Score 2',
-  'Moq validation','Distance from Origin'
+  'Moq validation','Distance from Origin','Distance Basis'
 ];
 
 function renderTable(rows) {
@@ -2407,8 +2378,10 @@ const EXPORT_COLS = [
   // Group Key stays: the Freight Comparison sheet's Invoice value SUMIFs over it.
   'Group Key',
   'Moq validation',
-  // Condition 52 - road km from the origin's pincode to the shipping pincode.
-  'Distance from Origin'
+  // Condition 52 - distance from the origin to the shipping pincode, and how
+  // that figure was arrived at (measured road km, or a straight-line estimate).
+  'Distance from Origin',
+  'Distance Basis'
 ];
 
 const DATE_COLS = new Set(['Sales_Order_Date','po_expiry_date','Appt','Remark','If Dispatched, then EDD','Delivery_Date','DATE(tso.sales_order_confirmation_date)']);

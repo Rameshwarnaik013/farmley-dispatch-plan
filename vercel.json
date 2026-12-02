@@ -3,12 +3,20 @@
   "outputDirectory": "public",
   "rewrites": [
     { "source": "/masters.json", "destination": "/masters.json" },
+    { "source": "/pincodes.js", "destination": "/pincodes.js" },
     { "source": "/(.*)", "destination": "/index.html" }
   ],
   "headers": [
     {
       "source": "/(.*)",
       "headers": [
+        { "key": "Cache-Control", "value": "no-cache, must-revalidate" }
+      ]
+    },
+    {
+      "source": "/pincodes.js",
+      "headers": [
+        { "key": "Content-Type", "value": "application/javascript; charset=utf-8" },
         { "key": "Cache-Control", "value": "no-cache, must-revalidate" }
       ]
     },
