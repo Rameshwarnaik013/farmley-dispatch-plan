@@ -141,7 +141,7 @@ tr.red-row:hover td{background:rgba(255,68,68,.13);}
 <body>
 <div class="app">
   <header>
-    <div class="badge">FARMLEY LOGISTICS · v2026-12-02.1</div>
+    <div class="badge">FARMLEY LOGISTICS · v2026-12-02.2</div>
     <h1>Dispatch Plan Generator</h1>
     <p class="subtitle">Upload the daily dump — masters are already loaded — to generate today's plan with freight ranking</p>
   </header>
@@ -285,7 +285,7 @@ const CONDITIONS = [
   { sno:49, col:'Appt (Amazon Retail India, client_type Now)', rule:'LISTED 2026-11-05, REVISED 2026-11-24 (+ 7 → + 14). For customer_group Amazon Retail India with client_type Now, Appt = Sales_Order_Date + 14 days, in the preview and as a live formula in the downloaded file. This is delivered by the existing Appt rule (Condition 6), which gives Sales_Order_Date + 14 to every client_type Now row, so no separate logic was added. All other Appt logic is unchanged.' },
   { sno:50, col:'Origin (carried forward from Dispatch Plan_yesterday)', rule:'ADDED 2026-11-24. For customer_group Amazon Retail India, Vending, Category A or Telesales, the Origin in the output is the Origin that the Dispatch Plan_yesterday file (input 4) carries for the same CC (Sales_Order_No &amp; Item_Code). Matching is on CC only — there is no Sales_Order_No-only fallback, which would pull another line\'s Origin. Runs after every other Origin rule (Conditions 19-20, 23, 27, 28, 41, 46), so for these four groups the carried-forward Origin is what the row ends up with. If the CC is not in yesterday\'s file, its Origin cell is blank, or no Yesterday file was uploaded, the row keeps the Origin the existing rules computed — a new order is never blanked out. Every other customer_group is untouched. Runs before Day, so Day, charge weight, Rea, Expected Source, CFA Serviceability Check, Order Corrected Remark, Source Check, Group Key and the freight ranking all use this Origin, exactly as they do for the other Origin overrides. In the downloaded file the Origin cell is a live VLOOKUP into the Yesterday sheet (which now carries an Origin column) with the computed Origin as the fallback.' },
   { sno:51, col:'Priority (FTL — heavy Munchies order)', rule:'ADDED 2026-12-01. Per Sales_Order_No, the Boxes on that SO\'s Item_Group = Munchies rows are summed. When the total is 30 or more, every Munchies row of that SO gets Priority = "FTL" — but only where the Shipping State is one of 15: Andhra Pradesh, Karnataka, Kerala, Tamil Nadu, Telangana, Uttarakhand, Uttar Pradesh (UP), Punjab, Delhi, Jammu and Kashmir (J&amp;K), Himachal Pradesh (HP), Haryana, Rajasthan, Ladakh, Chandigarh. That is the CFA GGN and CFA BLR regions only — CFA MUM\'s states are excluded — and it is a list of its own, NOT the CFA Regions master, so adding a state there cannot silently widen this rule. Both the short forms and the Dump\'s full spellings are accepted. The SO\'s non-Munchies rows are never tagged, and the sum covers the SO\'s Munchies rows whatever their state; blank or non-numeric Boxes count as 0. FTL is written ONLY when Priority is still blank, so a Rea-FALSE reason (Condition 15) or a Quick Commerce mismatch reason (Condition 40) is never overwritten. Runs as a second pass after every row is built, since the SO total is not known before then, so no other column and no other condition changes. Shows in the preview and in the downloaded file.' },
-  { sno:52, col:'Distance from Origin', rule:'ADDED 2026-12-02. New LAST column of the preview and the exported main sheet: the road distance in kilometres from the origin\'s own pincode to the row\'s Shipping Pincode. Origin pincodes are Indore 452016, Kundli 131028, CFA (GGN) 122105, Purnea 854326, Rebela 637205, CFA (MUM) 421302, CFA (BLR) 562114, UD Foods 201001 — held in a new editable "Origin Pincodes" table in the Masters tab, so a new origin is a row there rather than a code change. Measured with free open-source services: Nominatim (OpenStreetMap) resolves each 6-digit pincode to a lat/lon, then OSRM returns road km, one call per origin against up to 90 destinations. India\'s postcode coverage in OpenStreetMap is incomplete — Purnea\'s 854326 is one real case — so a pincode OSM does not know falls back to its Facility City from the Logistics Master ("Purnia, Bihar, India"), which is a town centroid rather than a postcode centroid; the run log says how many rows were measured that way. The plan run itself reads ONLY the local cache and never the network, so Generate is exactly as fast as before and still works offline — an unmeasured pair is left blank. The "Distances" button next to Export measures whatever is blank, caches it in this browser for good, and refills the column; Nominatim allows one lookup per second, so the first click on a large plan takes a few minutes and later runs are instant. Only the two pincodes are ever sent — no customer, address or order detail. A row with no origin pincode, a Shipping Pincode that is not 6 digits, a pincode unknown to OpenStreetMap, or no road route stays blank. Purely additive: no other column, condition or freight figure is touched.' },
+  { sno:52, col:'Distance from Origin', rule:'ADDED 2026-12-02. New LAST column of the preview and the exported main sheet: the road distance in kilometres from the origin\'s own pincode to the row\'s Shipping Pincode. Origin pincodes are Indore 452016, Kundli 131028, CFA (GGN) 122105, Purnea 854303, Rebela 637205, CFA (MUM) 421302, CFA (BLR) 562114, UD Foods 201001 — held in a new editable "Origin Pincodes" table in the Masters tab, so a new origin is a row there rather than a code change. That table also carries each origin\'s Latitude and Longitude, which are the route start: the eight origins are therefore never geocoded, which is both faster and the only way Purnea works, since OpenStreetMap has no entry for its postcode. Edit a coordinate there and every distance measured from that origin is dropped and re-measured on the next click. Leave both blank on a new origin and its pincode is geocoded like any shipping pincode. Measured with free open-source services: Nominatim (OpenStreetMap) resolves each 6-digit pincode to a lat/lon, then OSRM returns road km, one call per origin against up to 90 destinations. India\'s postcode coverage in OpenStreetMap is incomplete, so a SHIPPING pincode OSM does not know falls back to its Facility City from the Logistics Master ("Purnia, Bihar, India"), which is a town centroid rather than a postcode centroid; the run log says how many rows were measured that way. The plan run itself reads ONLY the local cache and never the network, so Generate is exactly as fast as before and still works offline — an unmeasured pair is left blank. The "Distances" button next to Export measures whatever is blank, caches it in this browser for good, and refills the column; Nominatim allows one lookup per second, so the first click on a large plan takes a few minutes and later runs are instant. Only the two pincodes are ever sent — no customer, address or order detail. A row with no origin pincode, a Shipping Pincode that is not 6 digits, a pincode unknown to OpenStreetMap, or no road route stays blank. Purely additive: no other column, condition or freight figure is touched.' },
 ];
 
 /* ── CFA SKU master seed (Conditions 20, 27, 29-32) ────────────────────────
@@ -449,16 +449,31 @@ const CFA_REGIONS_SEED = [
    table exists in the browser (or in an uploaded master workbook) it is what
    the run reads, so a new origin is a Masters-tab row, not a code change.
    Origins are matched with canonOrigin(), so the dispatch-plan spelling
-   "CFA (GGN)" finds the "CFA GGN" row and Purnea/Purnia are the same place. */
+   "CFA (GGN)" finds the "CFA GGN" row and Purnea/Purnia are the same place.
+
+   Latitude/Longitude are the route start. Supplied here so the eight origins
+   are never geocoded at all: it is faster, it cannot drift when OpenStreetMap
+   changes, and it is the only way Purnea works - OSM has no entry for its
+   postcode, so looking it up returns nothing. Leave both blank for a new
+   origin and its pincode is geocoded like any shipping pincode.
+   Each point below was reverse-geocoded on 2026-12-02 to confirm it lands in
+   the right town; two of the values supplied by the user did not, and the
+   pincode's own OpenStreetMap location is used for those instead:
+     Indore - supplied 20.676179, 77.053568 lands in Shivani, Akola,
+              MAHARASHTRA, about 290 km from Indore. Using pincode 452016.
+     Kundli - supplied 29.05, 76.91 lands in Juan, Sonipat (pincode 131024),
+              about 25 km from Kundli. Using pincode 131028.
+   Change either row in the Masters tab to override this. */
 const ORIGIN_PIN_SEED = [
-  ['Indore',    '452016'],
-  ['Kundli',    '131028'],
-  ['CFA (GGN)', '122105'],
-  ['Purnea',    '854326'],
-  ['Rebela',    '637205'],
-  ['CFA (MUM)', '421302'],
-  ['CFA (BLR)', '562114'],
-  ['UD Foods',  '201001'],
+  /* Origin        Pincode     Latitude      Longitude   */
+  ['Indore',      '452016', '22.7252458', '75.9232077'],  // from pincode 452016, see note above
+  ['Kundli',      '131028', '28.8747',    '77.1221'   ],  // from pincode 131028, see note above
+  ['CFA (GGN)',   '122105', '28.212',     '76.9512'   ],  // lands in Taoru, Nuh, Haryana
+  ['Purnea',      '854303', '25.777139',  '87.475255' ],  // lands in Purnia, Bihar
+  ['Rebela',      '637205', '11.39461',   '77.9450983'],  // lands in Tiruchengode, Namakkal
+  ['CFA (MUM)',   '421302', '19.2103751', '73.0464259'],  // lands in Anjur, Bhiwandi, Thane
+  ['CFA (BLR)',   '562114', '13.12',      '77.84'     ],  // lands in Hosakote taluk, Bengaluru
+  ['UD Foods',    '201001', '28.6845277', '77.52475'  ],  // lands in Ghaziabad, UP
 ];
 
 const MASTER_TABLES = [
@@ -483,7 +498,7 @@ const MASTER_TABLES = [
   { key:'pdClose',  sheet:'Partial Dispatch Close',      name:'Partial Dispatch Close',
     cols:['customer_group','Customer','Dispatch_Status'], seed: PD_CLOSE_SEED },
   { key:'originPin', sheet:'Origin Pincodes',             name:'Origin Pincodes',
-    cols:['Origin','Pincode'], seed: ORIGIN_PIN_SEED },
+    cols:['Origin','Pincode','Latitude','Longitude'], seed: ORIGIN_PIN_SEED },
 ];
 
 /* A table declared with a `seed` starts populated from code when neither the
@@ -2139,6 +2154,7 @@ function originPinMap() {
 /* Fills DIST_COL from the cache only. Returns what it could and could not do
    so run() and fetchDistances() can report it. Never touches the network. */
 function applyDistances(rows) {
+  seedOriginGeoFromMaster();
   const OP = originPinMap();
   let filled = 0, noPin = 0;
   const missing = new Set();
@@ -2150,6 +2166,46 @@ function applyDistances(rows) {
     r[DIST_COL] = km; filled++;
   });
   return { filled, noPin, missing: missing.size };
+}
+
+/* The "Origin Pincodes" master carries each origin's own Latitude/Longitude,
+   so an origin is never geocoded - which is what makes Purnea work, OSM
+   having no entry for its postcode. Those coordinates are authoritative:
+   they are written into the geo cache before anything is looked up, and if
+   one has been edited since the last run, every road distance measured from
+   that origin is dropped so the next fetch re-measures it.
+   A row with no usable coordinates is left alone and its pincode is geocoded
+   like any other. */
+function seedOriginGeoFromMaster() {
+  const rows = (masters && masters.originPin && masters.originPin.length)
+    ? masters.originPin
+    : ORIGIN_PIN_SEED.map(a => ({ Origin:a[0], Pincode:a[1], Latitude:a[2], Longitude:a[3] }));
+  /* A master stored in this browser before Latitude/Longitude existed has
+     neither column. Fall back to the seed's coordinates for an origin we
+     still recognise, so such a browser is not left geocoding Purnea - which
+     OpenStreetMap cannot answer - until someone reloads the master. */
+  const seedLL = {};
+  ORIGIN_PIN_SEED.forEach(a => { seedLL[canonOrigin(a[0])] = [parseFloat(a[2]), parseFloat(a[3])]; });
+  let changed = 0;
+  rows.forEach(r => {
+    const pin = pinOf(r.Pincode);
+    let la = parseFloat(r.Latitude), lo = parseFloat(r.Longitude);
+    if (isNaN(la) || isNaN(lo)) {
+      const s = seedLL[canonOrigin(r.Origin)];
+      if (s) { la = s[0]; lo = s[1]; }
+    }
+    if (!pin || isNaN(la) || isNaN(lo)) return;
+    const had = distCache.geo[pin];
+    if (had && Math.abs(had[0] - la) < 1e-6 && Math.abs(had[1] - lo) < 1e-6) return;
+    if (had) {   // moved: anything measured from here is now stale
+      Object.keys(distCache.km).forEach(k => { if (k.indexOf(pin + '|') === 0) delete distCache.km[k]; });
+      changed++;
+    }
+    distCache.geo[pin] = [la, lo];
+    delete distCache.approx[pin];
+  });
+  if (changed) log(`Distances: ${changed} origin coordinate(s) changed in the master — their measured `
+    + `distances were dropped and will be re-measured`, 'info');
 }
 
 /* Every (origin pincode, shipping pincode) pair in the plan that has no
@@ -2221,6 +2277,7 @@ async function fetchDistances() {
   const btn = document.getElementById('distBtn');
   if (btn) { btn.disabled = true; btn.textContent = '⏳ Measuring…'; }
   try {
+    seedOriginGeoFromMaster();   // origins come from the master, never from a lookup
     const pairs = pendingDistancePairs();
     if (!pairs.size) {
       const r0 = applyDistances(outputRows); renderTable(outputRows);
