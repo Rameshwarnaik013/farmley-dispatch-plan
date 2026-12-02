@@ -142,7 +142,7 @@ tr.red-row:hover td{background:rgba(255,68,68,.13);}
 <body>
 <div class="app">
   <header>
-    <div class="badge">FARMLEY LOGISTICS · v2026-12-02.6</div>
+    <div class="badge">FARMLEY LOGISTICS · v2026-12-02.7</div>
     <h1>Dispatch Plan Generator</h1>
     <p class="subtitle">Upload the daily dump — masters are already loaded — to generate today's plan with freight ranking</p>
   </header>
@@ -160,10 +160,29 @@ tr.red-row:hover td{background:rgba(255,68,68,.13);}
     <div class="controls">
       <button class="btn btn-primary" id="generateBtn" disabled onclick="generate()">▶ Generate Plan</button>
       <button class="btn btn-secondary" id="exportBtn" style="display:none" onclick="exportToExcel()">⬇ Export Excel</button>
-      <button class="btn btn-secondary" id="distBtn" style="display:none" onclick="fetchDistances()" title="Measure road km from each origin pincode to each shipping pincode (OpenStreetMap / OSRM). Results are cached in this browser.">📍 Distances</button>
+      <button class="btn btn-secondary" id="distBtn" style="display:none" onclick="fetchDistances()" title="Measure road km from each origin to each consignee point (OpenStreetMap / OSRM). Results are cached in this browser.">📍 Distances</button>
+      <button class="btn btn-secondary" id="geoBtn" style="display:none" onclick="geocodeShipTo()" title="Put each shipping address on its own point instead of the centre of its pincode, so Distance from Origin is measured to the consignee rather than to a postcode average. Needs a Google Maps API key. One-time per address — saved in the Ship-to Geo master.">🎯 Geocode addresses</button>
 
       <div class="spinner" id="spinner"></div>
       <span id="statusText" style="font-family:var(--mono);font-size:12px;color:var(--dim)"></span>
+    </div>
+
+    <!-- Condition 52: the key that lets shipping addresses be geocoded. It is
+         optional - with no key the plan still measures road km to each
+         Shipping Pincode's point, exactly as before. -->
+    <div id="geoRow" style="display:none;margin:-4px 0 14px;padding:10px 12px;border:1px solid var(--border);border-radius:8px;background:var(--surface)">
+      <input id="gkeyInput" type="password" autocomplete="off" spellcheck="false"
+             placeholder="Google Maps API key (optional) — enables Geocode addresses"
+             style="width:100%;max-width:460px;padding:7px 9px;border:1px solid var(--border);border-radius:6px;background:var(--bg);color:var(--text);font-family:var(--mono);font-size:12px">
+      <div style="font-size:11.5px;color:var(--dim);margin-top:7px;line-height:1.6">
+        Enable <b>Geocoding API</b> and <b>Maps JavaScript API</b> on the key, and restrict it to this
+        site's URL in Google Cloud. Stored only in this browser, never sent anywhere but Google.
+        Google bills about US$5 per 1,000 addresses; every result is saved in the
+        <b>Ship-to Geo</b> master, so an address is paid for once and never again.
+        Free OpenStreetMap geocoding is deliberately not offered here — the FTL feasibility planner
+        tested it on these same addresses and it matched railway stations, hospitals and city centres.
+      </div>
+      <div id="geoStatus" style="font-family:var(--mono);font-size:11.5px;color:var(--dim);margin-top:7px"></div>
     </div>
 
     <div class="log" id="log"></div>
@@ -286,7 +305,7 @@ const CONDITIONS = [
   { sno:49, col:'Appt (Amazon Retail India, client_type Now)', rule:'LISTED 2026-11-05, REVISED 2026-11-24 (+ 7 → + 14). For customer_group Amazon Retail India with client_type Now, Appt = Sales_Order_Date + 14 days, in the preview and as a live formula in the downloaded file. This is delivered by the existing Appt rule (Condition 6), which gives Sales_Order_Date + 14 to every client_type Now row, so no separate logic was added. All other Appt logic is unchanged.' },
   { sno:50, col:'Origin (carried forward from Dispatch Plan_yesterday)', rule:'ADDED 2026-11-24. For customer_group Amazon Retail India, Vending, Category A or Telesales, the Origin in the output is the Origin that the Dispatch Plan_yesterday file (input 4) carries for the same CC (Sales_Order_No &amp; Item_Code). Matching is on CC only — there is no Sales_Order_No-only fallback, which would pull another line\'s Origin. Runs after every other Origin rule (Conditions 19-20, 23, 27, 28, 41, 46), so for these four groups the carried-forward Origin is what the row ends up with. If the CC is not in yesterday\'s file, its Origin cell is blank, or no Yesterday file was uploaded, the row keeps the Origin the existing rules computed — a new order is never blanked out. Every other customer_group is untouched. Runs before Day, so Day, charge weight, Rea, Expected Source, CFA Serviceability Check, Order Corrected Remark, Source Check, Group Key and the freight ranking all use this Origin, exactly as they do for the other Origin overrides. In the downloaded file the Origin cell is a live VLOOKUP into the Yesterday sheet (which now carries an Origin column) with the computed Origin as the fallback.' },
   { sno:51, col:'Priority (FTL — heavy Munchies order)', rule:'ADDED 2026-12-01. Per Sales_Order_No, the Boxes on that SO\'s Item_Group = Munchies rows are summed. When the total is 30 or more, every Munchies row of that SO gets Priority = "FTL" — but only where the Shipping State is one of 15: Andhra Pradesh, Karnataka, Kerala, Tamil Nadu, Telangana, Uttarakhand, Uttar Pradesh (UP), Punjab, Delhi, Jammu and Kashmir (J&amp;K), Himachal Pradesh (HP), Haryana, Rajasthan, Ladakh, Chandigarh. That is the CFA GGN and CFA BLR regions only — CFA MUM\'s states are excluded — and it is a list of its own, NOT the CFA Regions master, so adding a state there cannot silently widen this rule. Both the short forms and the Dump\'s full spellings are accepted. The SO\'s non-Munchies rows are never tagged, and the sum covers the SO\'s Munchies rows whatever their state; blank or non-numeric Boxes count as 0. FTL is written ONLY when Priority is still blank, so a Rea-FALSE reason (Condition 15) or a Quick Commerce mismatch reason (Condition 40) is never overwritten. Runs as a second pass after every row is built, since the SO total is not known before then, so no other column and no other condition changes. Shows in the preview and in the downloaded file.' },
-  { sno:52, col:'Distance from Origin', rule:'ADDED 2026-12-02, REBUILT 2026-12-02 on the FTL feasibility planner\'s method. New LAST column of the preview and the exported main sheet: the ROAD distance in kilometres from the origin\'s own point to the row\'s Shipping Pincode, as measured by OSRM (router.project-osrm.org), one call per origin against up to 90 destinations, retrying on HTTP 429 with a growing pause. Every figure is a real measurement — a pair OSRM cannot answer is left blank, never approximated, so measured and guessed distances are never mixed in one column. Pincode coordinates come from pincodes.js, the India Post "All India _ Pincode" master bundled with the app (19,550 pincodes), so NOTHING is geocoded over the network — that is what makes Purnea work, OpenStreetMap having no entry for its postcode while India Post does. A pincode the master does not carry falls back to the mean of its 5-, then 4-, then 3-digit prefix, counted in the run log. Origin points come from the editable "Origin Pincodes" master (Origin, Pincode, Latitude, Longitude), whose coordinates win over the pincode master because they are the actual dispatching points; move one and every distance measured from that origin is dropped and re-measured. TIMING: the plan is built and drawn from the cache alone, so the run is never held up by the network; Generate then measures whatever is missing and fills the column in, Export measures anything still missing before writing the workbook, and the "Distances" button does the same on demand — so the column is never silently empty. Measured pairs are cached in this browser, so only the first run that meets a new pincode costs anything. Only pincodes are ever sent — no customer, address or order detail. Purely additive: no other column, condition or freight figure is touched.' },
+  { sno:52, col:'Distance from Origin', rule:'ADDED 2026-12-02, REBUILT 2026-12-02 on the FTL feasibility planner\'s method, EXTENDED 2026-12-02 to measure to the shipping address. New LAST column of the preview and the exported main sheet: the ROAD distance in kilometres from the origin\'s own point to the row\'s consignee, as measured by OSRM (router.project-osrm.org), one call per origin against up to 90 destinations, retrying on HTTP 429 with a growing pause. Every figure is a real measurement — a pair OSRM cannot answer is left blank, never approximated, so measured and guessed distances are never mixed in one column. WHERE IT MEASURES TO: the row\'s geocoded shipping address when the "Ship-to Geo" master carries one (matched on Shipping_Address_Name, reduced to letters and digits so punctuation cannot split one consignee in two), otherwise its Shipping Pincode\'s point. The address wins because a pincode\'s point is the AVERAGE of its post offices, so the real delivery address usually sits some kilometres further out — which is exactly why pincode-only figures read short, and why a district pincode such as 245304 Pilkhuwa measures a dozen kilometres short of Hapur town. "Geocode addresses" fills that master with Google (your own API key, kept in this browser only, about US$5 per 1,000 addresses, each address paid for once); a result is KEPT only if Google returns the row\'s own pincode or the point lands within 40 km of it, and a state- or district-level result is refused outright, so a bad geocode can never quietly move a consignee — a refused address simply keeps its pincode point. Coordinates can also be pasted into the master by hand with Source = Manual. Free OpenStreetMap geocoding is deliberately not offered: the FTL planner tested it on these same addresses and it matched railway stations, hospitals and city centres. With no key and an empty Ship-to Geo master the column behaves exactly as before, on pincode points. Pincode coordinates come from pincodes.js, the India Post "All India _ Pincode" master bundled with the app (19,550 pincodes), so NO pincode is geocoded over the network — that is what makes Purnea work, OpenStreetMap having no entry for its postcode while India Post does; a pincode the master does not carry falls back to the mean of its 5-, then 4-, then 3-digit prefix, counted in the run log. Origin points come from the editable "Origin Pincodes" master (Origin, Pincode, Latitude, Longitude), whose coordinates win over the pincode master because they are the actual dispatching points; move one and every distance measured from that origin is dropped and re-measured. TIMING: the plan is built and drawn from the cache alone, so the run is never held up by the network; Generate then measures whatever is missing and fills the column in, Export measures anything still missing before writing the workbook, and the "Distances" button does the same on demand — so the column is never silently empty. Measured pairs are cached in this browser per origin + destination point, so only the first run that meets a new destination costs anything. OSRM is only ever sent coordinates — no customer, address or order detail; Google is sent the shipping address, and only when you click Geocode addresses. Purely additive: no other column, condition or freight figure is touched.' },
 ];
 
 /* ── CFA SKU master seed (Conditions 20, 27, 29-32) ────────────────────────
@@ -501,6 +520,17 @@ const MASTER_TABLES = [
     cols:['customer_group','Customer','Dispatch_Status'], seed: PD_CLOSE_SEED },
   { key:'originPin', sheet:'Origin Pincodes',             name:'Origin Pincodes',
     cols:['Origin','Pincode','Latitude','Longitude'], seed: ORIGIN_PIN_SEED },
+  /* Condition 52. One row per shipping address, matched on
+     Shipping_Address_Name. When a row is here, Distance from Origin is
+     measured to THIS point instead of the centre of the row's pincode -
+     which is what makes the figure the consignee's distance rather than a
+     postcode average. Filled by "Geocode addresses", or by hand: in Google
+     Maps right-click the gate, click the coordinates to copy them, paste
+     into Latitude / Longitude and put Manual in Source. Starts empty: with
+     nothing here every row falls back to its pincode, as before. */
+  { key:'shipGeo',  sheet:'Ship-to Geo',                 name:'Ship-to Geo',
+    cols:['Shipping_Address_Name','Shipping Pincode','Latitude','Longitude','Source','Precision','Address used'],
+    optional:true },
 ];
 
 /* A table declared with a `seed` starts populated from code when neither the
@@ -590,16 +620,26 @@ async function loadMasters(input) {
     const missing = [];
     MASTER_TABLES.forEach(t => {
       const rows = sheetByName(wb, t.sheet, t.name);
-      if (!rows) { if (!t.seed) missing.push(t.sheet); next[t.key] = seedRowsFor(t); return; }
+      if (!rows) {
+        if (!t.seed && !t.optional) missing.push(t.sheet);
+        /* An optional table the workbook does not carry keeps whatever is
+           already in memory. Ship-to Geo is the reason: its rows cost real
+           money to geocode, and an older master workbook has no such tab,
+           so loading one must not silently throw them away. */
+        next[t.key] = (t.optional && masters && masters[t.key] && masters[t.key].length)
+          ? masters[t.key] : seedRowsFor(t);
+        return;
+      }
       next[t.key] = rows.map(r => {
         const o = {};
         t.cols.forEach(c => { o[c] = pickCol(r, c); });
         return o;
       });
     });
-    // Seeded tables never land in `missing` (they fall back to code), so the
-    // "nothing usable in this workbook" test counts only the un-seeded ones.
-    if (missing.length === MASTER_TABLES.filter(t => !t.seed).length) {
+    // Seeded tables never land in `missing` (they fall back to code), nor do
+    // optional ones, so the "nothing usable in this workbook" test counts
+    // only the tabs a master workbook is actually expected to carry.
+    if (missing.length === MASTER_TABLES.filter(t => !t.seed && !t.optional).length) {
       alert('That workbook has none of the expected master tabs.\nExpected: ' + MASTER_TABLES.map(t=>t.sheet).join(', '));
       return;
     }
@@ -857,6 +897,18 @@ function handleFile(key, input) {
 /* ═══════════════════════════════════════════════════════════════════════════
    UTILITIES
 ═══════════════════════════════════════════════════════════════════════════ */
+/* Condition 52: the Google key lives in this browser only, beside the
+   distance cache, and never travels with the master or the export. */
+window.addEventListener('DOMContentLoaded', () => {
+  const el = document.getElementById('gkeyInput');
+  if (!el) return;
+  try { el.value = localStorage.getItem(GEO_KEY_LS) || ''; } catch (e) {}
+  el.addEventListener('change', () => {
+    const v = el.value.trim();
+    try { v ? localStorage.setItem(GEO_KEY_LS, v) : localStorage.removeItem(GEO_KEY_LS); } catch (e) {}
+  });
+});
+
 function log(msg, type='info') {
   logLines.push({msg,type});
   const el = document.getElementById('log');
@@ -1810,7 +1862,8 @@ async function run() {
      is still blank and refills the column. */
   const distStat = applyDistances(result);
   log(`Distance from Origin: ${distStat.road} rows on measured road km`
-    + (distStat.missing ? ` · ${distStat.missing} origin→pincode pair(s) not measured yet `
+    + (distStat.byAddr ? ` · ${distStat.byAddr} measured to the geocoded shipping address` : '')
+    + (distStat.missing ? ` · ${distStat.missing} origin→destination pair(s) not measured yet `
       + `(click "Distances")` : '')
     + (distStat.approx ? ` · ${distStat.approx} measured from an approximated pincode` : '')
     + (distStat.blank ? ` · ${distStat.blank} rows have no usable origin or shipping pincode` : ''),
@@ -1830,6 +1883,8 @@ async function run() {
   document.getElementById('preview').classList.add('visible');
   document.getElementById('exportBtn').style.display='inline-block';
   document.getElementById('distBtn').style.display='inline-block';
+  document.getElementById('geoBtn').style.display='inline-block';
+  document.getElementById('geoRow').style.display='block';
   log(`✓ Done — ${result.length} rows generated`,'ok');
 
   /* CONDITION 52: measure any road distances this browser has not got yet.
@@ -2090,11 +2145,23 @@ function runFreight(rows) {
 /* ══════════════════════════════════════════════════════════════════════════
    CONDITION 52: DISTANCE FROM ORIGIN — road km over OpenStreetMap data
 
-   "Distance from Origin" is the ROAD distance from the origin's own point to
-   the row's Shipping Pincode, in kilometres, as measured by OSRM. Every
+   "Distance from Origin" is the ROAD distance in kilometres from the
+   origin's own point to the row's consignee, as measured by OSRM. Every
    figure in the column is a real measurement: a pair OSRM has not answered
    for is left blank, never approximated. The method follows the FTL
    feasibility planner (jatothr-lgtm/farmley-ftl-feasibility):
+
+   WHERE IS THE CONSIGNEE? Two answers, best first:
+     1. Its geocoded shipping address, from the "Ship-to Geo" master. Fill
+        that master with "Geocode addresses" (needs a Google Maps API key) or
+        by pasting coordinates in by hand.
+     2. Failing that, its Shipping Pincode's point from the bundled master.
+   This order matters, and it is why the figures used to read short. A
+   pincode's point is the AVERAGE of its post offices, so the real delivery
+   address usually sits some kilometres further out than that average - and
+   a pincode named after a district can be a dozen kilometres from the town
+   it is labelled with. Measuring to the address instead removes that gap.
+   With an empty Ship-to Geo master every row uses (2), exactly as before.
 
      • pincodes.js is that app's bundled pincode master, built from India
        Post's "All India _ Pincode" list - 19,550 pincodes, one lat/lon each,
@@ -2108,7 +2175,8 @@ function runFreight(rows) {
        in the right area instead of being blank.
      • Road km come from OSRM (router.project-osrm.org), whose /table service
        answers one origin against many destinations in a single call.
-       Results are cached per origin/destination pincode pair in this
+       Results are cached per origin + destination POINT (a ~10 m grid, so
+       two consignees inside one pincode are two destinations) in this
        browser, so later runs are instant. Retries on HTTP 429 with a
        growing pause, exactly as the FTL planner does, because the public
        server throttles.
@@ -2130,7 +2198,7 @@ function runFreight(rows) {
    customer, address or order detail leaves the browser.
 ══════════════════════════════════════════════════════════════════════════ */
 const DIST_COL       = 'Distance from Origin';
-const DIST_LS_KEY    = 'farmley.dispatch.distance.v2';   // v1 was the Nominatim-era cache
+const DIST_LS_KEY    = 'farmley.dispatch.distance.v3';   // v2 was keyed on the destination PINCODE
 const OSRM_TABLE_URL = 'https://router.project-osrm.org/table/v1/driving/';
 const OSRM_CHUNK     = 90;    // destinations per /table call (demo server caps at 100 coords)
 const OSRM_GAP       = 250;   // ms between calls - the FTL planner's courtesy pause
@@ -2237,29 +2305,86 @@ function originIndex() {
    not been measured yet is left BLANK rather than approximated: an estimate
    and a measurement are not the same number, and one column cannot say
    which is which. Click "Distances" to measure what is blank. */
-function applyDistances(rows) {
-  const OI = originIndex();
-  let road = 0, blank = 0, approx = 0;
-  const missing = new Set();
-  rows.forEach(r => {
-    const o = OI[canonOrigin(r.Origin)], dp = pinOf(r['Shipping Pincode']);
-    const d = dp ? locatePin(dp) : null;
-    if (!o || !d) { r[DIST_COL] = ''; blank++; return; }
-    const km = distCache.km[o.pin + '|' + dp];
-    if (typeof km === 'number') { r[DIST_COL] = km; road++; if (!d.exact) approx++; return; }
-    r[DIST_COL] = '';
-    if (km === undefined) missing.add(o.pin + '|' + dp);
-  });
-  return { road, blank, approx, missing: missing.size };
+/* ── Where the consignee is ──────────────────
+   A pincode's point is the AVERAGE of its post offices, so on a large or
+   spread-out pincode the real delivery address can sit several kilometres
+   from it - and almost always further out, which is why measuring to the
+   pincode reads short. So an address in the Ship-to Geo master wins over its
+   pincode; a row with no geocoded address still falls back to the pincode,
+   and the figure is a real measurement either way.
+   Addresses are matched on Shipping_Address_Name reduced to letters and
+   digits, so punctuation and casing in the dump cannot split one consignee
+   into two. */
+const GEO_KEY_LS  = 'farmley.dispatch.gkey';
+const GEO_MAX_KM  = 40;    // a geocoded point further than this from its pincode is refused
+const GEO_COST    = 0.005; // US$ per Google geocode, for the confirmation line
+const addrKey = s => nor(s).replace(/[^a-z0-9]+/g, ' ').trim();
+/* A measured pair is cached against the destination POINT on a ~10 m grid,
+   not against a pincode: two consignees in one pincode are two destinations. */
+const llKey = ll => ll[0].toFixed(4) + ',' + ll[1].toFixed(4);
+const llOfKey = k => { const a = k.split(','); return [parseFloat(a[0]), parseFloat(a[1])]; };
+
+/* Great-circle km. Used ONLY to check a geocoded point against its pincode,
+   and never written to the Distance column - that column is measured road
+   distance or nothing. */
+function gcKm(la1, lo1, la2, lo2) {
+  const RAD = Math.PI / 180;
+  const x = Math.sin((la2 - la1) * RAD / 2) ** 2
+          + Math.cos(la1 * RAD) * Math.cos(la2 * RAD) * Math.sin((lo2 - lo1) * RAD / 2) ** 2;
+  return 2 * 6371 * Math.asin(Math.min(1, Math.sqrt(x)));
 }
 
-/* Every (origin pincode, shipping pincode) pair with no road distance yet. */
+function shipGeoIndex() {
+  const out = new Map();
+  ((masters && masters.shipGeo) || []).forEach(r => {
+    const k = addrKey(r['Shipping_Address_Name']);
+    const la = parseFloat(r.Latitude), lo = parseFloat(r.Longitude);
+    if (!k || isNaN(la) || isNaN(lo) || out.has(k)) return;
+    out.set(k, { ll:[la, lo], src: String(r.Source || 'Manual').trim() || 'Manual' });
+  });
+  return out;
+}
+
+/* r -> { ll, addr, exact } or null. addr:true means the point is the
+   geocoded shipping address; addr:false means it is the pincode's point,
+   with exact:false when even that came from a pincode PREFIX. */
+function locateRow(r, SG) {
+  const g = SG.get(addrKey(r['Shipping_Address_Name']));
+  if (g) return { ll:g.ll, addr:true, exact:true };
+  const dp = pinOf(r['Shipping Pincode']);
+  const d  = dp ? locatePin(dp) : null;
+  return d ? { ll:d.ll, addr:false, exact:d.exact } : null;
+}
+
+function applyDistances(rows) {
+  const OI = originIndex(), SG = shipGeoIndex();
+  let road = 0, blank = 0, approx = 0, byAddr = 0;
+  const missing = new Set();
+  rows.forEach(r => {
+    const o = OI[canonOrigin(r.Origin)], d = locateRow(r, SG);
+    if (!o || !d) { r[DIST_COL] = ''; blank++; return; }
+    const key = o.pin + '|' + llKey(d.ll);
+    const km = distCache.km[key];
+    if (typeof km === 'number') {
+      r[DIST_COL] = km; road++;
+      if (d.addr) byAddr++; else if (!d.exact) approx++;
+      return;
+    }
+    r[DIST_COL] = '';
+    if (km === undefined) missing.add(key);
+  });
+  return { road, blank, approx, byAddr, missing: missing.size };
+}
+
+/* Every (origin, destination point) pair with no road distance yet. */
 function pendingDistancePairs() {
-  const OI = originIndex();
+  const OI = originIndex(), SG = shipGeoIndex();
   const pairs = new Set();
   outputRows.forEach(r => {
-    const o = OI[canonOrigin(r.Origin)], dp = pinOf(r['Shipping Pincode']);
-    if (o && dp && locatePin(dp) && distCache.km[o.pin + '|' + dp] === undefined) pairs.add(o.pin + '|' + dp);
+    const o = OI[canonOrigin(r.Origin)], d = locateRow(r, SG);
+    if (!o || !d) return;
+    const key = o.pin + '|' + llKey(d.ll);
+    if (distCache.km[key] === undefined) pairs.add(key);
   });
   return pairs;
 }
@@ -2273,7 +2398,8 @@ async function fetchDistances() {
     const pairs = pendingDistancePairs();
     if (!pairs.size) {
       const r0 = applyDistances(outputRows); renderTable(outputRows);
-      log(`Distances: every pair is already measured — ${r0.road} rows on road km`, 'ok');
+      log(`Distances: every pair is already measured — ${r0.road} rows on road km`
+        + (r0.byAddr ? ` (${r0.byAddr} to the geocoded shipping address)` : ''), 'ok');
       return;
     }
     /* One job per origin per block of destinations. */
@@ -2284,13 +2410,16 @@ async function fetchDistances() {
       for (let i = 0; i < byOrigin[o].length; i += OSRM_CHUNK)
         jobs.push({ o, dests: byOrigin[o].slice(i, i + OSRM_CHUNK) });
     });
-    log(`Distances: ${pairs.size} origin→pincode pairs to measure in ${jobs.length} call(s) to OSRM`, 'info');
+    log(`Distances: ${pairs.size} origin→destination pairs to measure in ${jobs.length} call(s) to OSRM`, 'info');
 
-    const llOf = pin => { const o = distCache.originLL[pin]; if (o) return o; const l = locatePin(pin); return l && l.ll; };
+    /* The origin is a pincode key; every destination key already carries its
+       own coordinates, since a destination may be a geocoded address rather
+       than a pincode. */
+    const oLL = pin => { const o = distCache.originLL[pin]; if (o) return o; const l = locatePin(pin); return l && l.ll; };
     let measured = 0, noRoute = 0, failed = 0, done = 0;
     for (const job of jobs) {
-      const oll = llOf(job.o);
-      const coords = [oll].concat(job.dests.map(llOf))
+      const oll = oLL(job.o);
+      const coords = [oll].concat(job.dests.map(llOfKey))
         .map(p => p[1].toFixed(5) + ',' + p[0].toFixed(5)).join(';');
       let ok = false;
       for (let attempt = 0; attempt < OSRM_TRIES && !ok; attempt++) {
@@ -2319,6 +2448,8 @@ async function fetchDistances() {
     const r = applyDistances(outputRows);
     renderTable(outputRows);
     log(`Distances: ${measured} pairs measured · ${r.road} rows on road km`
+      + (r.byAddr ? ` (${r.byAddr} measured to the geocoded shipping address, the rest to the `
+        + `pincode's point)` : '')
       + (r.missing ? ` · ${r.missing} pair(s) still blank` : '')
       + (noRoute ? ` · ${noRoute} pairs with no road route` : '')
       + (failed  ? ` · ${failed} pairs failed after ${OSRM_TRIES} tries (click again to retry)` : ''), 'ok');
@@ -2327,6 +2458,167 @@ async function fetchDistances() {
   } finally {
     if (btn) { btn.disabled = false; btn.textContent = '📍 Distances'; }
   }
+}
+
+/* ══ CONDITION 52b: put each shipping address on its own point ═════════
+   Measuring to a pincode measures to the average of its post offices, which
+   is why the figures read short: the consignee is usually further out than
+   that average. This geocodes each distinct Shipping_Address_Name ONCE with
+   Google and keeps the result in the Ship-to Geo master, after which every
+   distance to that consignee is measured to the address instead.
+
+   Google, not OpenStreetMap, and for a reason: the FTL feasibility planner
+   tried free OSM geocoding on these same addresses and it matched railway
+   stations, hospitals and city centres. Nothing is geocoded without a key,
+   and with no key the app behaves exactly as it did before.
+
+   Nothing is trusted blindly. A result is kept only if Google returns the
+   row's own pincode, or the point lands within GEO_MAX_KM of that pincode's
+   place in the India Post master; a result that is only state- or
+   district-level is refused outright. A refused address keeps its pincode
+   point, so a bad geocode can never quietly move a consignee.
+
+   Purely additive: it changes where Condition 52 measures TO, and no other
+   column, condition or freight figure. */
+function geoStatus(msg) { const el = document.getElementById('geoStatus'); if (el) el.textContent = msg; }
+
+let GMAPS_LOADING = null;
+function loadGoogle(key) {
+  if (window.google && window.google.maps && window.google.maps.Geocoder) return Promise.resolve();
+  if (GMAPS_LOADING) return GMAPS_LOADING;
+  GMAPS_LOADING = new Promise((res, rej) => {
+    const sc = document.createElement('script');
+    sc.src = 'https://maps.googleapis.com/maps/api/js?key=' + encodeURIComponent(key) + '&v=weekly';
+    sc.async = true;
+    sc.onload  = () => (window.google && window.google.maps && window.google.maps.Geocoder)
+      ? res() : rej(new Error('Google Maps loaded but the Geocoder is missing — enable the Maps JavaScript API on this key'));
+    sc.onerror = () => rej(new Error('the Google Maps script was blocked, or the key is invalid'));
+    document.head.appendChild(sc);
+  }).catch(e => { GMAPS_LOADING = null; throw e; });
+  return GMAPS_LOADING;
+}
+
+/* The query handed to Google: the fullest address on the row, with the phone
+   number dropped, repeated parts collapsed, and the pincode and country made
+   explicit so a bare locality name cannot match another state's. */
+function geoQuery(r) {
+  const full = String(r['Complete Shipping Address'] || '').trim()
+            || String(r['Shipping Address Details'] || '').trim()
+            || String(r['Shipping_Address_Name'] || '').trim();
+  const pin  = pinOf(r['Shipping Pincode']);
+  let parts = full.replace(/\bphone\s*:.*$/i, '')
+                  .split(',').map(x => x.trim())
+                  .filter(x => x && !/^india$/i.test(x));
+  parts = parts.filter((x, i) => parts.findIndex(y => nor(y) === nor(x)) === i);
+  let q = parts.join(', ');
+  if (pin && q.indexOf(pin) < 0) q += ', ' + pin;
+  return q + ', India';
+}
+
+async function geocodeShipTo() {
+  if (!outputRows.length) { log('Generate the plan first, then geocode its addresses', 'warn'); return; }
+  const keyEl = document.getElementById('gkeyInput');
+  const key = String((keyEl && keyEl.value) || localStorage.getItem(GEO_KEY_LS) || '').trim();
+  if (!key) {
+    log('Geocoding needs a Google Maps API key — paste one in the box below the buttons. Without it '
+      + 'distances are still measured, but to each Shipping Pincode\'s point.', 'warn');
+    if (keyEl) keyEl.focus();
+    return;
+  }
+  if (!masters) { log('Masters are not loaded yet', 'warn'); return; }
+  if (!Array.isArray(masters.shipGeo)) masters.shipGeo = [];
+
+  const SG = shipGeoIndex();
+  const seen = new Map();
+  let noPin = 0;
+  outputRows.forEach(r => {
+    const k = addrKey(r['Shipping_Address_Name']);
+    if (!k || SG.has(k) || seen.has(k)) return;
+    /* No pincode means nothing to validate the result against, and an
+       unvalidated geocode is exactly what this guards against. */
+    if (!pinOf(r['Shipping Pincode'])) { noPin++; return; }
+    seen.set(k, r);
+  });
+  const todo = [...seen.values()];
+  if (!todo.length) {
+    log('Every shipping address in this plan is already in the Ship-to Geo master'
+      + (noPin ? ` · ${noPin} address(es) skipped for having no six-digit Shipping Pincode to check against` : ''), 'ok');
+    return;
+  }
+  if (!confirm(`Geocode ${todo.length} shipping address(es) with Google Maps?\n\n`
+    + `Billed to your key: about US$${(todo.length * GEO_COST).toFixed(2)} (US$5 per 1,000).\n`
+    + `Each one is saved in the Ship-to Geo master, so it is paid for once and never again.\n\n`
+    + `A result is kept only if it carries the row's own pincode or lands within ${GEO_MAX_KM} km of it. `
+    + `Anything else is refused and that row keeps its pincode point.`)) return;
+
+  const btn = document.getElementById('geoBtn');
+  if (btn) { btn.disabled = true; btn.textContent = '⏳ Geocoding…'; }
+  let placed = 0, refused = 0, errs = 0;
+  const why = [];
+  try {
+    await loadGoogle(key);
+    const gc = new google.maps.Geocoder();
+    for (let i = 0; i < todo.length; i++) {
+      const r = todo[i], pin = pinOf(r['Shipping Pincode']), q = geoQuery(r);
+      geoStatus(`Geocoding ${i + 1} / ${todo.length}… ${placed} placed, ${refused} refused`);
+      let res;
+      try {
+        res = await gc.geocode({ address:q, region:'in', componentRestrictions:{ country:'IN' } });
+      } catch (e) {
+        const m = String((e && (e.code || e.message)) || e);
+        if (/OVER_QUERY_LIMIT/i.test(m)) { await sleep(2000); i--; continue; }   // throttled: same address again
+        if (/REQUEST_DENIED|API key|billing|ApiNotActivated/i.test(m))
+          throw new Error('Google refused the request (' + m + '). Enable the Geocoding API on this key and '
+                        + 'check its site restriction.');
+        if (/ZERO_RESULTS/i.test(m)) { refused++; why.push(r['Shipping_Address_Name'] + ': no result'); continue; }
+        errs++; continue;
+      }
+      const top = res && res.results && res.results[0];
+      if (!top) { refused++; why.push(r['Shipping_Address_Name'] + ': no result'); continue; }
+      const la = top.geometry.location.lat(), lo = top.geometry.location.lng();
+      const pc = (top.address_components.find(c => c.types.indexOf('postal_code') >= 0) || {}).long_name;
+      const pp = locatePin(pin);
+      const off = pp ? gcKm(pp.ll[0], pp.ll[1], la, lo) : null;
+      const coarse = top.types.some(t =>
+        ['country','administrative_area_level_1','administrative_area_level_2'].indexOf(t) >= 0);
+      if (coarse || !(pc === pin || (off != null && off <= GEO_MAX_KM))) {
+        refused++;
+        why.push(r['Shipping_Address_Name'] + ': ' + (coarse
+          ? 'only state/district level'
+          : (off == null ? 'pincode ' + pin + ' is not in the India Post master'
+                         : 'landed ' + off.toFixed(1) + ' km from pincode ' + pin)));
+        continue;
+      }
+      masters.shipGeo.push({
+        'Shipping_Address_Name': String(r['Shipping_Address_Name'] || '').trim(),
+        'Shipping Pincode': pin,
+        'Latitude':  +la.toFixed(6),
+        'Longitude': +lo.toFixed(6),
+        'Source': 'Google',
+        'Precision': String(top.geometry.location_type || '') + (top.partial_match ? ' · partial' : ''),
+        'Address used': q,
+      });
+      placed++;
+      await sleep(60);   // courtesy pause, well inside Google's per-second allowance
+    }
+  } catch (e) {
+    log('Geocoding: ' + e.message, 'err');
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = '🎯 Geocode addresses'; }
+  }
+
+  if (placed) { mtDirty = true; saveMastersToStorage(); if (typeof renderMasterGrid === 'function') renderMasterGrid(); }
+  geoStatus(`Done: ${placed} address(es) placed, ${refused} refused (pincode point kept)`
+    + (errs ? `, ${errs} error(s)` : '')
+    + (why.length ? ' — ' + why.slice(0, 6).join(' · ') + (why.length > 6 ? ' …' : '') : ''));
+  log(`Geocoding: ${placed} address(es) now on their own point, ${refused} refused`
+    + (errs ? `, ${errs} error(s)` : '') + '. Refused addresses keep their pincode point.',
+    placed ? 'ok' : 'warn');
+
+  /* Each new point is a destination OSRM has never seen, so re-measure. */
+  applyDistances(outputRows);
+  renderTable(outputRows);
+  if (pendingDistancePairs().size) await fetchDistances();
 }
 
 const PREVIEW_COLS = [
