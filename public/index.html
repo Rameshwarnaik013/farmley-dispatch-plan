@@ -285,7 +285,7 @@ const CONDITIONS = [
   { sno:48, col:'Pending Qty / Pending Kgs', rule:'ADDED 2026-11-04. In the output, Pending Qty = Qty - Delivered_Qty and Pending Kgs = Pending Qty x conversion_factor, as live formulas in the downloaded file. A blank Delivered_Qty counts as 0. If Qty or conversion_factor is not a number, the Dump value is kept. Row filtering is unchanged: Condition 1 still reads Pending Kgs from the Dump, and the Origin Kgs fallback still uses the Dump value.' },
   { sno:49, col:'Appt (Amazon Retail India, client_type Now)', rule:'LISTED 2026-11-05, REVISED 2026-11-24 (+ 7 → + 14). For customer_group Amazon Retail India with client_type Now, Appt = Sales_Order_Date + 14 days, in the preview and as a live formula in the downloaded file. This is delivered by the existing Appt rule (Condition 6), which gives Sales_Order_Date + 14 to every client_type Now row, so no separate logic was added. All other Appt logic is unchanged.' },
   { sno:50, col:'Origin (carried forward from Dispatch Plan_yesterday)', rule:'ADDED 2026-11-24. For customer_group Amazon Retail India, Vending, Category A or Telesales, the Origin in the output is the Origin that the Dispatch Plan_yesterday file (input 4) carries for the same CC (Sales_Order_No &amp; Item_Code). Matching is on CC only — there is no Sales_Order_No-only fallback, which would pull another line\'s Origin. Runs after every other Origin rule (Conditions 19-20, 23, 27, 28, 41, 46), so for these four groups the carried-forward Origin is what the row ends up with. If the CC is not in yesterday\'s file, its Origin cell is blank, or no Yesterday file was uploaded, the row keeps the Origin the existing rules computed — a new order is never blanked out. Every other customer_group is untouched. Runs before Day, so Day, charge weight, Rea, Expected Source, CFA Serviceability Check, Order Corrected Remark, Source Check, Group Key and the freight ranking all use this Origin, exactly as they do for the other Origin overrides. In the downloaded file the Origin cell is a live VLOOKUP into the Yesterday sheet (which now carries an Origin column) with the computed Origin as the fallback.' },
-  { sno:51, col:'Priority (FTL — heavy Munchies order)', rule:'ADDED 2026-12-01. Per Sales_Order_No, the Boxes on that SO\'s Item_Group = Munchies rows are summed. When the total is 30 or more, every Munchies row of that SO gets Priority = "FTL" — but only where the Shipping State is one of 15: Andhra Pradesh, Karnataka, Kerala, Tamil Nadu, Telangana, Uttarakhand, Uttar Pradesh (UP), Punjab, Delhi, Jammu and Kashmir (J&amp;K), Himachal Pradesh (HP), Haryana, Rajasthan, Ladakh, Chandigarh. That is the CFA GGN and CFA BLR regions only — CFA MUM\'s states are excluded — and it is a list of its own, NOT the CFA Regions master, so adding a state there cannot silently widen this rule. Both the short forms and the Dump\'s full spellings are accepted. The SO\'s non-Munchies rows are never tagged, and the sum covers the SO\'s Munchies rows whatever their state; blank or non-numeric Boxes count as 0. FTL is written ONLY when Priority is still blank, so a Rea-FALSE reason (Condition 15) or a Quick Commerce mismatch reason (Condition 40) is never overwritten. Runs as a second pass after every row is built, since the SO total is not known before then, so no other column and no other condition changes. Shows in the preview and in the downloaded file.' },
+  { sno:51, col:'Priority (FTL — heavy Munchies order)', rule:'ADDED 2026-12-01, REPLACED 2026-12-02. Per Sales_Order_No the Boxes on that SO\'s Item_Group = Munchies rows are summed; how large that total has to be depends on the row\'s own Distance from Origin (Condition 52): 30 boxes or more up to 100 km, 100 or more up to 150 km, 150 or more beyond 150 km. Qualifying Munchies rows get Priority = "FTL". The tiers as written overlap at exactly 100 and exactly 150 km, and each overlap is resolved in favour of the LOOSER box figure, so an order that qualifies under either tier qualifies: 30 boxes is enough at 100 km, 100 boxes at 150 km. THE 15-STATE LIST THIS RULE CARRIED UNTIL 2026-12-02 IS GONE, by instruction — distance now does that job directly, so every state is in scope and a heavy Maharashtra order can be FTL where it could not before. A row with NO distance is never tagged: a pair OSRM has not measured yet, or a row with no usable origin or shipping pincode, must not be read as "near". The SO\'s non-Munchies rows are never tagged, the sum covers only its Munchies rows, and blank or non-numeric Boxes count as 0. FTL is written ONLY when Priority is still blank, so a Rea-FALSE reason (Condition 15) or a Quick Commerce mismatch reason (Condition 40) is never overwritten. TIMING: it runs after the distance column is filled, and again every time that column is refilled — the measurement after Generate, the "Distances" button and Export\'s own measuring step — so a tag appears as soon as the kilometres arrive instead of waiting for a second Generate. Each pass clears only the tags it put on itself before re-deciding, so it is idempotent and moving an origin cannot leave a stale FTL behind. No other column, condition or freight figure is touched. Shows in the preview and in the downloaded file.' },
   { sno:52, col:'Distance from Origin', rule:'ADDED 2026-12-02, REBUILT 2026-12-02 on the FTL feasibility planner\'s method. New LAST column of the preview and the exported main sheet: the ROAD distance in kilometres from the origin\'s own point to the row\'s Shipping Pincode, as measured by OSRM (router.project-osrm.org), one call per origin against up to 90 destinations, retrying on HTTP 429 with a growing pause. Every figure is a real measurement — a pair OSRM cannot answer is left blank, never approximated, so measured and guessed distances are never mixed in one column. Pincode coordinates come from pincodes.js, the India Post "All India _ Pincode" master bundled with the app (19,550 pincodes), so NOTHING is geocoded over the network — that is what makes Purnea work, OpenStreetMap having no entry for its postcode while India Post does. A pincode the master does not carry falls back to the mean of its 5-, then 4-, then 3-digit prefix, counted in the run log. Origin points come from the editable "Origin Pincodes" master (Origin, Pincode, Latitude, Longitude), whose coordinates win over the pincode master because they are the actual dispatching points; move one and every distance measured from that origin is dropped and re-measured. TIMING: the plan is built and drawn from the cache alone, so the run is never held up by the network; Generate then measures whatever is missing and fills the column in, Export measures anything still missing before writing the workbook, and the "Distances" button does the same on demand — so the column is never silently empty. Measured pairs are cached in this browser, so only the first run that meets a new pincode costs anything. Only pincodes are ever sent — no customer, address or order detail. Purely additive: no other column, condition or freight figure is touched.' },
 ];
 
@@ -1752,55 +1752,6 @@ async function run() {
 
   outputRows = result;
 
-  /* ── CONDITION 51: FTL tag in Priority for heavy Munchies orders ──────
-     Per Sales_Order_No, the Boxes on that SO's Item_Group = Munchies rows are
-     summed; at FTL_BOX_MIN or more, every Munchies row of that SO whose
-     Shipping State is in FTL_STATES gets Priority = "FTL".
-
-     A SECOND PASS on purpose: the SO total is only known once every row has
-     been built, so the per-row logic above is left completely untouched.
-
-     Priority is written ONLY when it is still blank, so a Rea-FALSE reason
-     (Condition 15) or a Quick Commerce mismatch reason (Condition 40) is
-     never overwritten. Blank or non-numeric Boxes count as 0. Non-Munchies
-     rows of the same SO are never tagged, and the sum covers the SO's
-     Munchies rows whatever their state - the state list only gates which
-     rows carry the tag.
-
-     FTL_STATES is deliberately its own list and NOT the CFA Regions master
-     (it happens to equal today's CFA GGN + CFA BLR states, with CFA MUM
-     excluded): adding a state to that master must not silently widen this
-     rule. Both the short forms the rule was written with and the Dump's full
-     spellings are accepted. */
-  const FTL_BOX_MIN = 30;
-  const FTL_STATES = new Set([
-    /* CFA BLR's five southern states */
-    'andhra pradesh', 'karnataka', 'kerala', 'tamil nadu', 'telangana',
-    /* CFA GGN's ten northern states */
-    'uttarakhand', 'uttar pradesh', 'up', 'punjab', 'delhi',
-    'jammu and kashmir', 'jammu & kashmir', 'j&k', 'himachal pradesh', 'hp',
-    'haryana', 'rajasthan', 'ladakh', 'chandigarh',
-  ]);
-  const munchiesBoxesBySO = {};
-  result.forEach(r => {
-    if (nor(r.Item_Group) !== 'munchies') return;
-    const b = parseFloat(r.Boxes);
-    if (isNaN(b)) return;
-    munchiesBoxesBySO[r.Sales_Order_No] = (munchiesBoxesBySO[r.Sales_Order_No] || 0) + b;
-  });
-  let ftlTagged = 0, ftlBlocked = 0;
-  result.forEach(r => {
-    if (nor(r.Item_Group) !== 'munchies') return;
-    if (!FTL_STATES.has(nor(r['Shipping State']))) return;
-    if ((munchiesBoxesBySO[r.Sales_Order_No] || 0) < FTL_BOX_MIN) return;
-    if (String(r.Priority || '').trim() !== '') { ftlBlocked++; return; }
-    r.Priority = 'FTL';
-    ftlTagged++;
-  });
-  const ftlSOs = Object.keys(munchiesBoxesBySO).filter(so => munchiesBoxesBySO[so] >= FTL_BOX_MIN).length;
-  log(`FTL (Condition 51): ${ftlSOs} SOs at ${FTL_BOX_MIN}+ Munchies boxes · ${ftlTagged} rows tagged`
-    + (ftlBlocked ? ` · ${ftlBlocked} left as-is (Priority already set)` : ''), 'ok');
-
   /* CONDITIONS 36-38: SO-level freight ranking → Lowest 1/2 on every row */
   runFreight(result);
 
@@ -1815,6 +1766,11 @@ async function run() {
     + (distStat.approx ? ` · ${distStat.approx} measured from an approximated pincode` : '')
     + (distStat.blank ? ` · ${distStat.blank} rows have no usable origin or shipping pincode` : ''),
     distStat.missing ? 'info' : 'ok');
+
+  /* CONDITION 51 runs here, not with the per-row logic: it reads the
+     distance column Condition 52 has just filled. fetchDistances() runs it
+     again when fresh kilometres arrive. */
+  logFtl(applyFtl(result));
 
   const cfaGurgaonCount = result.filter(r => r.Origin === 'CFA (GGN)').length;
   const cfaBangaloreCount = result.filter(r => r.Origin === 'CFA (BLR)').length;
@@ -2264,6 +2220,83 @@ function pendingDistancePairs() {
   return pairs;
 }
 
+/* ── CONDITION 51: FTL tag in Priority for heavy Munchies orders ──────────
+   REPLACED 2026-12-02. Per Sales_Order_No the Boxes on that SO's
+   Item_Group = Munchies rows are summed (B); the row's own Distance from
+   Origin (D, Condition 52) then sets how large B has to be:
+
+       D <= 100 km  ->  B >= 30
+       D <= 150 km  ->  B >= 100
+       D >  150 km  ->  B >= 150
+
+   The three tiers as the rule was written overlap at exactly 100 and at
+   exactly 150, and each overlap is resolved in favour of the LOOSER box
+   figure, so an order qualifying under either tier qualifies: 30 boxes is
+   enough at 100 km and 100 boxes is enough at 150 km.
+
+   The 15-state list the first version of this rule carried is GONE, by
+   instruction: distance does that job directly now, so every state is in
+   scope. A 200-box Maharashtra order can be FTL where it could not before.
+
+   A row with NO distance is never tagged - an unmeasured pair or a missing
+   pincode must not be read as "near".
+
+   Runs AFTER applyDistances, and again every time the distance column is
+   refilled, so a tag appears as soon as the kilometres arrive rather than
+   only on a second Generate. Rows this pass tagged are marked and cleared
+   at the start of the next one, so it is idempotent and a moved origin
+   cannot leave a stale FTL behind. It never clears a Priority it did not
+   write itself.
+
+   Priority is written ONLY when it is still blank, so a Rea-FALSE reason
+   (Condition 15) or a Quick Commerce mismatch reason (Condition 40) is
+   never overwritten. Non-Munchies rows are never tagged, the sum covers
+   only the SO's Munchies rows, and blank or non-numeric Boxes count as 0. */
+const FTL_TIERS = [
+  { maxKm: 100,      minBoxes: 30  },
+  { maxKm: 150,      minBoxes: 100 },
+  { maxKm: Infinity, minBoxes: 150 },
+];
+const ftlMinBoxes = km => {
+  for (const t of FTL_TIERS) if (km <= t.maxKm) return t.minBoxes;
+  return Infinity;
+};
+
+function applyFtl(rows) {
+  /* Drop only the tags this pass put on, so re-running is idempotent. */
+  rows.forEach(r => { if (r._ftl51) { r.Priority = ''; r._ftl51 = false; } });
+
+  const boxesBySO = {};
+  rows.forEach(r => {
+    if (nor(r.Item_Group) !== 'munchies') return;
+    const b = parseFloat(r.Boxes);
+    if (isNaN(b)) return;
+    boxesBySO[r.Sales_Order_No] = (boxesBySO[r.Sales_Order_No] || 0) + b;
+  });
+
+  let tagged = 0, blocked = 0, noDist = 0;
+  const sos = new Set();
+  rows.forEach(r => {
+    if (nor(r.Item_Group) !== 'munchies') return;
+    const km = parseFloat(r[DIST_COL]);
+    if (isNaN(km)) { noDist++; return; }
+    if ((boxesBySO[r.Sales_Order_No] || 0) < ftlMinBoxes(km)) return;
+    sos.add(r.Sales_Order_No);
+    if (String(r.Priority || '').trim() !== '') { blocked++; return; }
+    r.Priority = 'FTL';
+    r._ftl51 = true;
+    tagged++;
+  });
+  return { tagged, blocked, noDist, sos: sos.size };
+}
+
+function logFtl(f) {
+  log(`FTL (Condition 51): ${f.sos} SO(s) qualify on boxes vs distance `
+    + `· ${f.tagged} rows tagged`
+    + (f.blocked ? ` · ${f.blocked} left as-is (Priority already set)` : '')
+    + (f.noDist ? ` · ${f.noDist} Munchies row(s) skipped, no distance yet` : ''), 'ok');
+}
+
 async function fetchDistances() {
   if (!outputRows.length) return;
   const btn = document.getElementById('distBtn');
@@ -2272,7 +2305,7 @@ async function fetchDistances() {
     const OI = originIndex();
     const pairs = pendingDistancePairs();
     if (!pairs.size) {
-      const r0 = applyDistances(outputRows); renderTable(outputRows);
+      const r0 = applyDistances(outputRows); applyFtl(outputRows); renderTable(outputRows);
       log(`Distances: every pair is already measured — ${r0.road} rows on road km`, 'ok');
       return;
     }
@@ -2317,7 +2350,9 @@ async function fetchDistances() {
     saveDistCache();
 
     const r = applyDistances(outputRows);
+    const f = applyFtl(outputRows);      /* CONDITION 51 re-reads the new km */
     renderTable(outputRows);
+    logFtl(f);
     log(`Distances: ${measured} pairs measured · ${r.road} rows on road km`
       + (r.missing ? ` · ${r.missing} pair(s) still blank` : '')
       + (noRoute ? ` · ${noRoute} pairs with no road route` : '')
@@ -2639,6 +2674,7 @@ async function exportToExcel() {
   }
   /* Whatever the outcome, write what the preview is showing. */
   applyDistances(outputRows);
+  applyFtl(outputRows);                  /* CONDITION 51 on the final km */
 
   /* ── Column index map (0-based) for formula references ─────────────── */
   const colIdx = {};
