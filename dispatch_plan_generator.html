@@ -285,7 +285,7 @@ const CONDITIONS = [
   { sno:48, col:'Pending Qty / Pending Kgs', rule:'ADDED 2026-11-04. In the output, Pending Qty = Qty - Delivered_Qty and Pending Kgs = Pending Qty x conversion_factor, as live formulas in the downloaded file. A blank Delivered_Qty counts as 0. If Qty or conversion_factor is not a number, the Dump value is kept. Row filtering is unchanged: Condition 1 still reads Pending Kgs from the Dump, and the Origin Kgs fallback still uses the Dump value.' },
   { sno:49, col:'Appt (Amazon Retail India, client_type Now)', rule:'LISTED 2026-11-05, REVISED 2026-11-24 (+ 7 → + 14). For customer_group Amazon Retail India with client_type Now, Appt = Sales_Order_Date + 14 days, in the preview and as a live formula in the downloaded file. This is delivered by the existing Appt rule (Condition 6), which gives Sales_Order_Date + 14 to every client_type Now row, so no separate logic was added. All other Appt logic is unchanged.' },
   { sno:50, col:'Origin (carried forward from Dispatch Plan_yesterday)', rule:'ADDED 2026-11-24. For customer_group Amazon Retail India, Vending, Category A or Telesales, the Origin in the output is the Origin that the Dispatch Plan_yesterday file (input 4) carries for the same CC (Sales_Order_No &amp; Item_Code). Matching is on CC only — there is no Sales_Order_No-only fallback, which would pull another line\'s Origin. Runs after every other Origin rule (Conditions 19-20, 23, 27, 28, 41, 46), so for these four groups the carried-forward Origin is what the row ends up with. If the CC is not in yesterday\'s file, its Origin cell is blank, or no Yesterday file was uploaded, the row keeps the Origin the existing rules computed — a new order is never blanked out. Every other customer_group is untouched. Runs before Day, so Day, charge weight, Rea, Expected Source, CFA Serviceability Check, Order Corrected Remark, Source Check, Group Key and the freight ranking all use this Origin, exactly as they do for the other Origin overrides. In the downloaded file the Origin cell is a live VLOOKUP into the Yesterday sheet (which now carries an Origin column) with the computed Origin as the fallback.' },
-  { sno:51, col:'Priority (FTL — heavy Munchies order)', rule:'ADDED 2026-12-01, REPLACED 2026-12-02, three tiers RESTORED and a sum bug FIXED 2026-12-03. Per Sales_Order_No the Boxes on that SO\'s Item_Group = Munchies rows are summed; the row\'s own Distance from Origin (Condition 52) then says how large that total must be: 30 or more up to 100 km, 100 or more up to 150 km, 150 or more beyond 150 km. Qualifying Munchies rows get Priority = "FTL". BOTH HALVES OF A TIER MUST HOLD — boxes AND distance, never either on its own: the distance picks exactly ONE row of that table and only that row\'s box figure can qualify the order, so 149 boxes at 200 km does NOT qualify (beyond 150 km the figure is 150). A 2026-12-02 version briefly let the 100-box bar run past 150 km; that is reverted. Each band is "up to and including", so exactly 100 km belongs to the 30-box tier and exactly 150 km to the 100-box tier. WHY A ROW SHOWING FEWER THAN 30 BOXES CAN STILL READ FTL: the test is on the ORDER, not the row — a 5-box Munchies row in an order whose Munchies rows total 40 is tagged, which is what per-Sales_Order_No means. Separately, until 2026-12-03 rows with a BLANK Sales_Order_No all shared one tally, so a pile of unrelated small rows could total past the bar and every one of them was tagged; such rows are now skipped outright and counted in the run log. THE 15-STATE LIST THIS RULE CARRIED UNTIL 2026-12-02 IS GONE, by instruction — distance does that job directly, so every state is in scope. A row with NO distance is never tagged: a pair OSRM has not measured yet, or a row with no usable origin or shipping pincode, must not be read as "near". The SO\'s non-Munchies rows are never tagged, the sum covers only its Munchies rows, and blank or non-numeric Boxes count as 0. FTL is written ONLY when Priority is still blank, so a Rea-FALSE reason (Condition 15) or a Quick Commerce mismatch reason (Condition 40) is never overwritten. TIMING: it runs after the distance column is filled, and again every time that column is refilled — the measurement after Generate, the "Distances" button and Export\'s own measuring step — so a tag appears as soon as the kilometres arrive instead of waiting for a second Generate. Each pass clears only the tags it put on itself before re-deciding, so it is idempotent and moving an origin cannot leave a stale FTL behind. No other column, condition or freight figure is touched. Shows in the preview and in the downloaded file.' },
+  { sno:51, col:'Priority (FTL — heavy Munchies line)', rule:'ADDED 2026-12-01, REPLACED 2026-12-02, three tiers RESTORED and the test moved from the ORDER to the LINE 2026-12-03. An Item_Group = Munchies row is tagged Priority = "FTL" on its OWN Boxes against its OWN Distance from Origin (Condition 52): 30 boxes or more up to 100 km, 100 or more up to 150 km, 150 or more beyond 150 km. BOTH HALVES OF A TIER MUST HOLD — boxes AND distance, never either on its own: the distance picks exactly ONE row of that table and only that row\'s box figure can qualify the line, so 149 boxes at 200 km does NOT qualify (beyond 150 km the figure is 150). Each band is "up to and including", so exactly 100 km belongs to the 30-box tier and exactly 150 km to the 100-box tier. PER LINE, NOT PER ORDER: until 2026-12-03 the Boxes on all of an order\'s Munchies lines were summed and every one of those lines took the tag, which put FTL on one-box and two-box lines — SO-26-11-2311 at 83.6 km summed 33 + 2 + 3 + 1 = 39 and tagged all four. A Priority cell on a line under the bar must be EMPTY, so the sum is gone: every line is judged on the boxes in its own cell and nothing is shared between lines. THE CONSEQUENCE TO KNOW is that an order whose Munchies lines are all small now gets no tag at all, however large it adds up to — 10 + 10 + 10 + 9 = 39 boxes is four blank cells, where the old rule tagged all four. THE 15-STATE LIST THIS RULE CARRIED UNTIL 2026-12-02 IS GONE, by instruction — distance does that job directly, so every state is in scope. A row with NO distance, or no numeric Boxes, is never tagged: a pair OSRM has not measured yet, or a row with no usable origin or shipping pincode, must not be read as "near". Non-Munchies rows are never tagged. FTL is written ONLY when Priority is still blank, so a Rea-FALSE reason (Condition 15) or a Quick Commerce mismatch reason (Condition 40) is never overwritten. TIMING: it runs after the distance column is filled, and again every time that column is refilled — the measurement after Generate, the "Distances" button and Export\'s own measuring step — so a tag appears as soon as the kilometres arrive instead of waiting for a second Generate. Each pass clears only the tags it put on itself before re-deciding, so it is idempotent and moving an origin cannot leave a stale FTL behind. No other column, condition or freight figure is touched. Shows in the preview and in the downloaded file.' },
   { sno:52, col:'Distance from Origin', rule:'ADDED 2026-12-02, REBUILT 2026-12-02 on the FTL feasibility planner\'s method. New LAST column of the preview and the exported main sheet: the ROAD distance in kilometres from the origin\'s own point to the row\'s Shipping Pincode, as measured by OSRM (router.project-osrm.org), one call per origin against up to 90 destinations, retrying on HTTP 429 with a growing pause. Every figure is a real measurement — a pair OSRM cannot answer is left blank, never approximated, so measured and guessed distances are never mixed in one column. Pincode coordinates come from pincodes.js, the India Post "All India _ Pincode" master bundled with the app (19,550 pincodes), so NOTHING is geocoded over the network — that is what makes Purnea work, OpenStreetMap having no entry for its postcode while India Post does. A pincode the master does not carry falls back to the mean of its 5-, then 4-, then 3-digit prefix, counted in the run log. Origin points come from the editable "Origin Pincodes" master (Origin, Pincode, Latitude, Longitude), whose coordinates win over the pincode master because they are the actual dispatching points; move one and every distance measured from that origin is dropped and re-measured. TIMING: the plan is built and drawn from the cache alone, so the run is never held up by the network; Generate then measures whatever is missing and fills the column in, Export measures anything still missing before writing the workbook, and the "Distances" button does the same on demand — so the column is never silently empty. Measured pairs are cached in this browser, so only the first run that meets a new pincode costs anything. Only pincodes are ever sent — no customer, address or order detail. Purely additive: no other column, condition or freight figure is touched.' },
 ];
 
@@ -2221,10 +2221,9 @@ function pendingDistancePairs() {
 }
 
 /* ── CONDITION 51: FTL tag in Priority for heavy Munchies orders ──────────
-   REPLACED 2026-12-02, RESTORED to three tiers 2026-12-03. Per
-   Sales_Order_No the Boxes on that SO's Item_Group = Munchies rows are
-   summed (B); the row's own Distance from Origin (D, Condition 52) then
-   sets how large B has to be:
+   REPLACED 2026-12-02, RESTORED to three tiers and moved to the LINE
+   2026-12-03. An Item_Group = Munchies row is tagged on its OWN Boxes (B)
+   against its OWN Distance from Origin (D, Condition 52):
 
        D <= 100 km  ->  B >= 30
        D <= 150 km  ->  B >= 100
@@ -2232,10 +2231,21 @@ function pendingDistancePairs() {
 
    BOTH HALVES OF A TIER MUST HOLD - boxes AND distance, never either one
    on its own. That is what ftlMinBoxes expresses: the distance picks ONE
-   row of the table, and only that row's box figure can qualify the order.
+   row of the table, and only that row's box figure can qualify the line.
    A 2026-12-02 version briefly let the 100-box bar run past 150 km, which
-   made 149 boxes at 200 km qualify; that is reverted here, so beyond
-   150 km it is 150 boxes again.
+   made 149 boxes at 200 km qualify; that is reverted, so beyond 150 km it
+   is 150 boxes again.
+
+   PER LINE, NOT PER ORDER. Until 2026-12-03 the Boxes on all of an order's
+   Munchies lines were summed and every one of those lines took the tag.
+   SO-26-11-2311 showed what was wrong with it: 33 + 2 + 3 + 1 = 39 boxes
+   at 83.6 km, so its one-box and two-box lines came out FTL beside the
+   33-box line. A Priority cell on a line under the bar must be EMPTY, so
+   the sum is gone: each line is now judged on the boxes in its own cell
+   and nothing is shared between lines. The consequence to know is that an
+   order whose Munchies lines are all small gets NO tag at all, however
+   large the order adds up to - 10 + 10 + 10 + 9 = 39 boxes is four blank
+   cells, where the old rule tagged all four.
 
    The boundary at exactly 100 km belongs to the 30-box tier and exactly
    150 km to the 100-box tier, each band being "up to and including".
@@ -2276,47 +2286,34 @@ function applyFtl(rows) {
   /* Drop only the tags this pass put on, so re-running is idempotent. */
   rows.forEach(r => { if (r._ftl51) { r.Priority = ''; r._ftl51 = false; } });
 
-  /* A row with no Sales_Order_No is NOT part of any order, so it must not
-     be summed: keying the tally on a blank put every such row into one
-     bucket, and a pile of unrelated small rows could total past the bar
-     and all be tagged - the reason rows under 30 boxes were coming out
-     FTL. They are skipped on both passes now. */
-  const soOf = r => String(r.Sales_Order_No == null ? '' : r.Sales_Order_No).trim();
-
-  const boxesBySO = {};
-  rows.forEach(r => {
-    if (nor(r.Item_Group) !== 'munchies') return;
-    const so = soOf(r);
-    if (!so) return;
-    const b = parseFloat(r.Boxes);
-    if (isNaN(b)) return;
-    boxesBySO[so] = (boxesBySO[so] || 0) + b;
-  });
-
-  let tagged = 0, blocked = 0, noDist = 0, noSO = 0;
+  /* The ROW's own Boxes is what is tested - see the note above on why the
+     order's total is not. No tally, nothing shared between rows: each line
+     stands or falls on the boxes printed in its own Boxes cell. */
+  let tagged = 0, blocked = 0, noDist = 0, noBoxes = 0;
   const sos = new Set();
   rows.forEach(r => {
     if (nor(r.Item_Group) !== 'munchies') return;
-    const so = soOf(r);
-    if (!so) { noSO++; return; }
     const km = parseFloat(r[DIST_COL]);
     if (isNaN(km)) { noDist++; return; }
-    if ((boxesBySO[so] || 0) < ftlMinBoxes(km)) return;
-    sos.add(so);
+    const b = parseFloat(r.Boxes);
+    if (isNaN(b)) { noBoxes++; return; }
+    if (b < ftlMinBoxes(km)) return;
+    const so = String(r.Sales_Order_No == null ? '' : r.Sales_Order_No).trim();
+    if (so) sos.add(so);
     if (String(r.Priority || '').trim() !== '') { blocked++; return; }
     r.Priority = 'FTL';
     r._ftl51 = true;
     tagged++;
   });
-  return { tagged, blocked, noDist, noSO, sos: sos.size };
+  return { tagged, blocked, noDist, noBoxes, sos: sos.size };
 }
 
 function logFtl(f) {
-  log(`FTL (Condition 51): ${f.sos} SO(s) qualify on boxes vs distance `
+  log(`FTL (Condition 51): ${f.sos} SO(s) with a qualifying line `
     + `· ${f.tagged} rows tagged`
     + (f.blocked ? ` · ${f.blocked} left as-is (Priority already set)` : '')
     + (f.noDist ? ` · ${f.noDist} Munchies row(s) skipped, no distance yet` : '')
-    + (f.noSO ? ` · ${f.noSO} skipped, no Sales_Order_No` : ''), 'ok');
+    + (f.noBoxes ? ` · ${f.noBoxes} skipped, no Boxes figure` : ''), 'ok');
 }
 
 async function fetchDistances() {
