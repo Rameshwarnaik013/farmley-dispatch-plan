@@ -290,7 +290,7 @@ const CONDITIONS = [
   { sno:50, col:'Origin (carried forward from Dispatch Plan_yesterday)', rule:'ADDED 2026-11-24. For customer_group Amazon Retail India, Vending, Category A or Telesales, the Origin in the output is the Origin that the Dispatch Plan_yesterday file (input 4) carries for the same CC (Sales_Order_No &amp; Item_Code). Matching is on CC only — there is no Sales_Order_No-only fallback, which would pull another line\'s Origin. Runs after every other Origin rule (Conditions 19-20, 23, 27, 28, 41, 46), so for these four groups the carried-forward Origin is what the row ends up with. If the CC is not in yesterday\'s file, its Origin cell is blank, or no Yesterday file was uploaded, the row keeps the Origin the existing rules computed — a new order is never blanked out. Every other customer_group is untouched. Runs before Day, so Day, charge weight, Rea, Expected Source, CFA Serviceability Check, Order Corrected Remark, Source Check, Group Key and the freight ranking all use this Origin, exactly as they do for the other Origin overrides. In the downloaded file the Origin cell is a live VLOOKUP into the Yesterday sheet (which now carries an Origin column) with the computed Origin as the fallback.' },
   { sno:51, col:'Priority (FTL — heavy Munchies line)', rule:'ADDED 2026-12-01, REPLACED 2026-12-02, three tiers RESTORED and the test moved from the ORDER to the LINE 2026-12-03. An Item_Group = Munchies row is tagged Priority = "FTL" on its OWN Boxes against its OWN Distance from Origin (Condition 52): 30 boxes or more up to 100 km, 100 or more up to 150 km, 150 or more beyond 150 km. BOTH HALVES OF A TIER MUST HOLD — boxes AND distance, never either on its own: the distance picks exactly ONE row of that table and only that row\'s box figure can qualify the line, so 149 boxes at 200 km does NOT qualify (beyond 150 km the figure is 150). Each band is "up to and including", so exactly 100 km belongs to the 30-box tier and exactly 150 km to the 100-box tier. PER LINE, NOT PER ORDER: until 2026-12-03 the Boxes on all of an order\'s Munchies lines were summed and every one of those lines took the tag, which put FTL on one-box and two-box lines — SO-26-11-2311 at 83.6 km summed 33 + 2 + 3 + 1 = 39 and tagged all four. A Priority cell on a line under the bar must be EMPTY, so the sum is gone: every line is judged on the boxes in its own cell and nothing is shared between lines. THE CONSEQUENCE TO KNOW is that an order whose Munchies lines are all small now gets no tag at all, however large it adds up to — 10 + 10 + 10 + 9 = 39 boxes is four blank cells, where the old rule tagged all four. THE 15-STATE LIST THIS RULE CARRIED UNTIL 2026-12-02 IS GONE, by instruction — distance does that job directly, so every state is in scope. A row with NO distance, or no numeric Boxes, is never tagged: a pair OSRM has not measured yet, or a row with no usable origin or shipping pincode, must not be read as "near". Non-Munchies rows are never tagged. FTL is written ONLY when Priority is still blank, so a Rea-FALSE reason (Condition 15) or a Quick Commerce mismatch reason (Condition 40) is never overwritten. TIMING: it runs after the distance column is filled, and again every time that column is refilled — the measurement after Generate, the "Distances" button and Export\'s own measuring step — so a tag appears as soon as the kilometres arrive instead of waiting for a second Generate. Each pass clears only the tags it put on itself before re-deciding, so it is idempotent and moving an origin cannot leave a stale FTL behind. No other column, condition or freight figure is touched. Shows in the preview and in the downloaded file.' },
   { sno:52, col:'Distance from Origin', rule:'ADDED 2026-12-02, REBUILT 2026-12-02 on the FTL feasibility planner\'s method. New LAST column of the preview and the exported main sheet: the ROAD distance in kilometres from the origin\'s own point to the row\'s Shipping Pincode, as measured by OSRM (router.project-osrm.org), one call per origin against up to 90 destinations, retrying on HTTP 429 with a growing pause. Every figure is a real measurement — a pair OSRM cannot answer is left blank, never approximated, so measured and guessed distances are never mixed in one column. Pincode coordinates come from pincodes.js, the India Post "All India _ Pincode" master bundled with the app (19,550 pincodes), so NOTHING is geocoded over the network — that is what makes Purnea work, OpenStreetMap having no entry for its postcode while India Post does. A pincode the master does not carry falls back to the mean of its 5-, then 4-, then 3-digit prefix, counted in the run log. Origin points come from the editable "Origin Pincodes" master (Origin, Pincode, Latitude, Longitude), whose coordinates win over the pincode master because they are the actual dispatching points; move one and every distance measured from that origin is dropped and re-measured. TIMING: the plan is built and drawn from the cache alone, so the run is never held up by the network; Generate then measures whatever is missing and fills the column in, Export measures anything still missing before writing the workbook, and the "Distances" button does the same on demand — so the column is never silently empty. Measured pairs are cached in this browser, so only the first run that meets a new pincode costs anything. Only pincodes are ever sent — no customer, address or order detail. Purely additive: no other column, condition or freight figure is touched.' },
-  { sno:53, col:'Advance Payment Customer Validation Check', rule:'ADDED 2026-12-04. A FIFTH input file, optional like Lead Time, Appointments and Dispatch Plan_yesterday: one row per customer, carrying Customer, Customer Group, KAM and Customer Amount. Every output row looks its own Customer up in that file, and this new LAST column of the preview and the exported main sheet reports the result — Customer Amount of 0 OR MORE gives "payment issue", a negative amount leaves the cell blank because the customer is in credit. ZERO COUNTS AS AN ISSUE, by instruction: nothing held in advance is not clearance to dispatch. BLANK MEANS NOT CHECKED, NOT CLEARED — a customer the file does not list, a blank Customer on the row, an amount that is not a number, or no file uploaded at all, all leave the cell empty, so the check never invents a verdict it has no figure for; that choice was made deliberately on 2026-12-04 and flagging unlisted customers instead is a one-line change. Matching is EXACT once both sides are normalised: trimmed, lower-cased, runs of whitespace collapsed and non-breaking spaces (the usual Excel export artefact) turned into ordinary ones. There is deliberately NO fuzzy or partial matching — "Miracle" and "MiracIe" with a capital i are two different customers and must never be merged. Thousands separators in the amount are stripped before it is read, so -23,978 parses. If one customer appears on several rows the FIRST is used and the rest are counted in the run log rather than summed, because this file is one row per customer and a repeat is far likelier a data error than a split ledger. The file\'s Customer Group and KAM columns are read past, not used: no customer_group filter was asked for, so every row is checked whatever its group. PURELY ADDITIVE — it writes only its own column; Priority, Rea, Source Check, Moq validation, Distance from Origin, the freight figures and every other condition are untouched, no row is ever dropped or blocked, and the pivot sheets and Freight Comparison sheet are unchanged. It runs as a second pass and rewrites the whole column each time, so it is idempotent.' },
+  { sno:53, col:'Customer Amount', rule:'ADDED 2026-12-04, and turned from a verdict into THE FIGURE ITSELF the same day. A FIFTH input file, optional like Lead Time, Appointments and Dispatch Plan_yesterday: one row per customer, carrying Customer, Customer Group, KAM and Customer Amount. Every output row takes its own Customer — which came from input 1, the Dump — finds the row with that Customer in this fifth file, and prints that row\'s Customer Amount in the new LAST column of the preview and the exported main sheet. Input 1 supplies the key, input 5 the value. THERE IS NO VALIDATION: until 2026-12-04 this column read "payment issue" whenever the amount was 0 or more and was blank for a negative one, and by instruction that test is gone entirely — the amount is printed whatever its sign, so 651, -23978 and 0 all appear as they stand, and nothing in the output says "this customer is a problem" any more; the reader judges from the number. The amount is written as a NUMBER so the column sums, sorts and filters in Excel, with thousands separators stripped first, so -23,978 lands as -23978; an amount that is NOT a number is passed through as its raw text rather than dropped, so a stray "NA" or "-" stays visible. BLANK MEANS THERE WAS NOTHING TO FETCH — a customer the file does not list, a blank Customer on the row, an empty amount cell, or no file uploaded at all — so 0 and blank look alike at a glance but mean opposite things: a real balance of zero, against no figure held for them. Matching is EXACT once both sides are normalised: trimmed, lower-cased, runs of whitespace collapsed and non-breaking spaces (the usual Excel export artefact) turned into ordinary ones. There is deliberately NO fuzzy or partial matching — "A R Traders" and "A R Tradars" are two different customers, and a borrowed figure is worse than an empty cell. If one customer appears on several rows the FIRST is used and the rest are counted in the run log rather than summed, because this file is one row per customer and a repeat is far likelier a data error than a split ledger. The file\'s Customer Group and KAM columns are read past, not used: no customer_group filter was asked for, so every row is looked up whatever its group. PURELY ADDITIVE — it writes only its own column; Priority, Rea, Source Check, Moq validation, Distance from Origin, the freight figures and every other condition are untouched, no row is ever dropped or blocked, and the pivot sheets and Freight Comparison sheet are unchanged. It runs as a second pass and rewrites the whole column each time, so it is idempotent.' },
 ];
 
 /* ── CFA SKU master seed (Conditions 20, 27, 29-32) ────────────────────────
@@ -1037,9 +1037,12 @@ async function run() {
       const k = normCust(r[cCust]);
       if (!k) return;
       if (advIndex[k] !== undefined) { advDupes++; return; }
-      /* Strip thousands separators and stray spaces before parsing. */
-      const n = parseFloat(String(r[cAmt] == null ? '' : r[cAmt]).replace(/[,\s\u00a0]/g, ''));
-      advIndex[k] = { amt: isNaN(n) ? null : n };
+      /* Strip thousands separators and stray spaces before parsing, but
+         keep the original text: an amount that is not a number is copied
+         through as it stands rather than dropped. */
+      const txt = String(r[cAmt] == null ? '' : r[cAmt]).trim();
+      const n = parseFloat(txt.replace(/[,\s\u00a0]/g, ''));
+      advIndex[k] = { amt: isNaN(n) ? null : n, raw: txt };
     });
     log(`Advance Payment: ${Object.keys(advIndex).length} customer(s) indexed`
       + (advDupes ? ` · ${advDupes} repeated name(s) ignored, first row wins` : ''), 'ok');
@@ -1809,10 +1812,9 @@ async function run() {
   /* CONDITION 53: fill the Advance Payment column. Independent of the
      distance and FTL work above - it only needs the rows and the index. */
   const adv = applyAdvance(result);
-  log(`${ADV_COL}: ${adv.flagged} row(s) flagged "${ADV_FLAG}"`
-    + ` · ${adv.inCredit} in credit`
-    + (adv.noMatch ? ` · ${adv.noMatch} customer(s) not in the file, left blank` : '')
-    + (adv.noAmount ? ` · ${adv.noAmount} with no numeric amount, left blank` : ''),
+  log(`${ADV_COL}: ${adv.filled} row(s) filled from the Advance Payment file`
+    + (adv.asText ? ` · ${adv.asText} non-numeric amount(s) copied as-is` : '')
+    + (adv.noMatch ? ` · ${adv.noMatch} customer(s) not in the file, left blank` : ''),
     'ok');
 
   const cfaGurgaonCount = result.filter(r => r.Origin === 'CFA (GGN)').length;
@@ -2263,57 +2265,71 @@ function pendingDistancePairs() {
   return pairs;
 }
 
-/* ── CONDITION 53: Advance Payment Customer Validation Check ──────────────
-   ADDED 2026-12-04. A fifth, OPTIONAL input file carries one row per
-   customer: Customer, Customer Group, KAM, Customer Amount. Every output
-   row looks its own Customer up in that file and the new LAST column says
-   whether there is a payment problem:
+/* ── CONDITION 53: Customer Amount, fetched by lookup on Customer ─────
+   ADDED 2026-12-04, and turned from a verdict into THE FIGURE ITSELF the
+   same day. A fifth, OPTIONAL input file carries one row per customer:
+   Customer, Customer Group, KAM, Customer Amount. Every output row takes
+   its own Customer - which came from input 1, the Dump - finds the row
+   with that Customer in this fifth file, and prints that row's Customer
+   Amount in the new LAST column. Input 1 supplies the key, input 5 the
+   value.
 
-       Customer Amount >= 0  ->  "payment issue"
-       Customer Amount <  0  ->  blank (the customer is in credit)
+   THERE IS NO VALIDATION. Until 2026-12-04 this column held the words
+   "payment issue" whenever the amount was >= 0, and was blank for a
+   negative one. By instruction that test is gone entirely: the amount is
+   printed whatever its sign, so 651, -23978 and 0 all appear as they
+   stand. Nothing in the output says "this customer is a problem" any
+   more - the reader judges from the number.
 
-   Zero counts as an issue, by instruction: nothing in advance is not
-   clearance to dispatch.
+   The amount is written as a NUMBER, so the column sums, sorts and filters
+   in Excel; thousands separators are stripped first, so -23,978 lands as
+   -23978. An amount that is NOT a number is passed through as its raw
+   text instead of being dropped, so a stray "NA" or "-" stays visible.
 
-   BLANK MEANS NOT CHECKED, NOT CLEARED. A customer the file does not list,
-   a blank Customer on the row, a non-numeric amount, or no file uploaded
-   at all, all leave the cell empty - the check never invents a verdict it
-   has no figure for. Decided 2026-12-04: finance may prefer the opposite
-   for unlisted customers, and that is a one-line change here.
+   BLANK MEANS THERE WAS NOTHING TO FETCH: a customer this file does not
+   list, a blank Customer on the row, an empty amount cell, or no file
+   uploaded at all. So 0 and blank look alike at a glance but mean opposite
+   things - a real balance of zero, against no figure held for them.
 
    Matching is EXACT once both sides are normalised - trimmed, lower-cased,
    runs of whitespace collapsed, non-breaking spaces (the usual Excel
    export artefact) turned into ordinary ones. Deliberately NO fuzzy or
-   partial matching: "Miracle" and "MiracIe" with a capital i are two
-   different customers and must never be treated as one.
+   partial matching: "A R Traders" and "A R Tradars" are two different
+   customers, and a borrowed figure is worse than an empty cell.
 
    The file's Customer Group and KAM columns are read past, not used: no
-   customer_group filter was asked for, so every row is checked.
+   customer_group filter was asked for, so every row is looked up.
 
    Purely additive. It writes only its own column - Priority, Rea, Source
    Check, the freight figures and every other condition are untouched, and
    no row is ever dropped or blocked. Runs as a second pass, and rewrites
    the whole column each time, so it is idempotent. */
-const ADV_COL  = 'Advance Payment Customer Validation Check';
-const ADV_FLAG = 'payment issue';
+const ADV_COL = 'Customer Amount';
 
 /* Shared by the index and the lookup, so both sides normalise identically. */
 const normCust = v => String(v == null ? '' : v)
   .replace(/\u00a0/g, ' ').trim().toLowerCase().replace(/\s+/g, ' ');
 
 function applyAdvance(rows) {
-  let flagged = 0, inCredit = 0, noMatch = 0, noAmount = 0;
+  let filled = 0, noMatch = 0, asText = 0;
   rows.forEach(r => {
     r[ADV_COL] = '';
     const k = normCust(r.Customer);
     if (!k) { noMatch++; return; }
     const hit = advIndex[k];
     if (hit === undefined) { noMatch++; return; }
-    if (hit.amt === null)  { noAmount++; return; }
-    if (hit.amt >= 0) { r[ADV_COL] = ADV_FLAG; flagged++; }
-    else inCredit++;
+    if (hit.amt === null) {
+      /* Not a number - copy the cell through as it stands so a stray "NA"
+         or "-" is visible instead of silently vanishing. An empty amount
+         cell leaves the output cell empty. */
+      if (hit.raw !== '') { r[ADV_COL] = hit.raw; asText++; }
+      return;
+    }
+    /* A NUMBER, not a string, so Excel can sum and sort the column. */
+    r[ADV_COL] = hit.amt;
+    filled++;
   });
-  return { flagged, inCredit, noMatch, noAmount };
+  return { filled, noMatch, asText };
 }
 
 /* ── CONDITION 51: FTL tag in Priority for heavy Munchies orders ──────────
