@@ -142,7 +142,7 @@ tr.red-row:hover td{background:rgba(255,68,68,.13);}
 <body>
 <div class="app">
   <header>
-    <div class="badge">FARMLEY LOGISTICS · v2026-12-02.6</div>
+    <div class="badge">FARMLEY LOGISTICS · v2026-12-08.1</div>
     <h1>Dispatch Plan Generator</h1>
     <p class="subtitle">Upload the daily dump — masters are already loaded — to generate today's plan with freight ranking</p>
   </header>
@@ -291,6 +291,7 @@ const CONDITIONS = [
   { sno:51, col:'Priority (FTL — heavy Munchies line)', rule:'ADDED 2026-12-01, REPLACED 2026-12-02, three tiers RESTORED and the test moved from the ORDER to the LINE 2026-12-03. An Item_Group = Munchies row is tagged Priority = "FTL" on its OWN Boxes against its OWN Distance from Origin (Condition 52): 30 boxes or more up to 100 km, 100 or more up to 150 km, 150 or more beyond 150 km. BOTH HALVES OF A TIER MUST HOLD — boxes AND distance, never either on its own: the distance picks exactly ONE row of that table and only that row\'s box figure can qualify the line, so 149 boxes at 200 km does NOT qualify (beyond 150 km the figure is 150). Each band is "up to and including", so exactly 100 km belongs to the 30-box tier and exactly 150 km to the 100-box tier. PER LINE, NOT PER ORDER: until 2026-12-03 the Boxes on all of an order\'s Munchies lines were summed and every one of those lines took the tag, which put FTL on one-box and two-box lines — SO-26-11-2311 at 83.6 km summed 33 + 2 + 3 + 1 = 39 and tagged all four. A Priority cell on a line under the bar must be EMPTY, so the sum is gone: every line is judged on the boxes in its own cell and nothing is shared between lines. THE CONSEQUENCE TO KNOW is that an order whose Munchies lines are all small now gets no tag at all, however large it adds up to — 10 + 10 + 10 + 9 = 39 boxes is four blank cells, where the old rule tagged all four. THE 15-STATE LIST THIS RULE CARRIED UNTIL 2026-12-02 IS GONE, by instruction — distance does that job directly, so every state is in scope. A row with NO distance, or no numeric Boxes, is never tagged: a pair OSRM has not measured yet, or a row with no usable origin or shipping pincode, must not be read as "near". Non-Munchies rows are never tagged. FTL is written ONLY when Priority is still blank, so a Rea-FALSE reason (Condition 15) or a Quick Commerce mismatch reason (Condition 40) is never overwritten. TIMING: it runs after the distance column is filled, and again every time that column is refilled — the measurement after Generate, the "Distances" button and Export\'s own measuring step — so a tag appears as soon as the kilometres arrive instead of waiting for a second Generate. Each pass clears only the tags it put on itself before re-deciding, so it is idempotent and moving an origin cannot leave a stale FTL behind. No other column, condition or freight figure is touched. Shows in the preview and in the downloaded file.' },
   { sno:52, col:'Distance from Origin', rule:'ADDED 2026-12-02, REBUILT 2026-12-02 on the FTL feasibility planner\'s method. New LAST column of the preview and the exported main sheet: the ROAD distance in kilometres from the origin\'s own point to the row\'s Shipping Pincode, as measured by OSRM (router.project-osrm.org), one call per origin against up to 90 destinations, retrying on HTTP 429 with a growing pause. Every figure is a real measurement — a pair OSRM cannot answer is left blank, never approximated, so measured and guessed distances are never mixed in one column. Pincode coordinates come from pincodes.js, the India Post "All India _ Pincode" master bundled with the app (19,550 pincodes), so NOTHING is geocoded over the network — that is what makes Purnea work, OpenStreetMap having no entry for its postcode while India Post does. A pincode the master does not carry falls back to the mean of its 5-, then 4-, then 3-digit prefix, counted in the run log. Origin points come from the editable "Origin Pincodes" master (Origin, Pincode, Latitude, Longitude), whose coordinates win over the pincode master because they are the actual dispatching points; move one and every distance measured from that origin is dropped and re-measured. TIMING: the plan is built and drawn from the cache alone, so the run is never held up by the network; Generate then measures whatever is missing and fills the column in, Export measures anything still missing before writing the workbook, and the "Distances" button does the same on demand — so the column is never silently empty. Measured pairs are cached in this browser, so only the first run that meets a new pincode costs anything. Only pincodes are ever sent — no customer, address or order detail. Purely additive: no other column, condition or freight figure is touched.' },
   { sno:53, col:'Customer Amount', rule:'ADDED 2026-12-04, and turned from a verdict into THE FIGURE ITSELF the same day. A FIFTH input file, optional like Lead Time, Appointments and Dispatch Plan_yesterday: one row per customer, carrying Customer, Customer Group, KAM and Customer Amount. Every output row takes its own Customer — which came from input 1, the Dump — finds the row with that Customer in this fifth file, and prints that row\'s Customer Amount in the new LAST column of the preview and the exported main sheet. Input 1 supplies the key, input 5 the value. THERE IS NO VALIDATION: until 2026-12-04 this column read "payment issue" whenever the amount was 0 or more and was blank for a negative one, and by instruction that test is gone entirely — the amount is printed whatever its sign, so 651, -23978 and 0 all appear as they stand, and nothing in the output says "this customer is a problem" any more; the reader judges from the number. The amount is written as a NUMBER so the column sums, sorts and filters in Excel, with thousands separators stripped first, so -23,978 lands as -23978; an amount that is NOT a number is passed through as its raw text rather than dropped, so a stray "NA" or "-" stays visible. BLANK MEANS THERE WAS NOTHING TO FETCH — a customer the file does not list, a blank Customer on the row, an empty amount cell, or no file uploaded at all — so 0 and blank look alike at a glance but mean opposite things: a real balance of zero, against no figure held for them. Matching is EXACT once both sides are normalised: trimmed, lower-cased, runs of whitespace collapsed and non-breaking spaces (the usual Excel export artefact) turned into ordinary ones. There is deliberately NO fuzzy or partial matching — "A R Traders" and "A R Tradars" are two different customers, and a borrowed figure is worse than an empty cell. If one customer appears on several rows the FIRST is used and the rest are counted in the run log rather than summed, because this file is one row per customer and a repeat is far likelier a data error than a split ledger. The file\'s Customer Group and KAM columns are read past, not used: no customer_group filter was asked for, so every row is looked up whatever its group. PURELY ADDITIVE — it writes only its own column; Priority, Rea, Source Check, Moq validation, Distance from Origin, the freight figures and every other condition are untouched, no row is ever dropped or blocked, and the pivot sheets and Freight Comparison sheet are unchanged. It runs as a second pass and rewrites the whole column each time, so it is idempotent.' },
+  { sno:54, col:'Remark — FK-Alpha Partial Dispatch (never close)', rule:'ADDED 2026-12-08. Applies ONLY when client_type starts with FK-Alpha (capitals ignored) AND Dispatch_Status = Partial Dispatch. For those rows Remark = the Remark of the same CC (Sales_Order_No + Item_Code) in Dispatch Plan_yesterday, exactly as-is (date or text). If that remark is close in any spelling (close, Close, CLOSE, with spaces), or there is no remark, Remark is left EMPTY. Remark is never close for these rows, in the preview or the downloaded file. This overrides Condition 47 (Partial Dispatch Close list, which includes Flipkart India Private Limited) for these rows only. Every other row, including FK-Alpha rows that are Pending, keeps its Remark logic unchanged.' },
 ];
 
 /* ── CFA SKU master seed (Conditions 20, 27, 29-32) ────────────────────────
@@ -955,6 +956,8 @@ function remarkToSerial(val) {
 }
 
 const nor = s => String(s||'').trim().toLowerCase();
+/* Condition 54: is this remark the word "close", whatever its capitals, spaces or a stray dot? */
+const isCloseWord54 = v => typeof v === 'string' && v.toLowerCase().replace(/[\s.]+/g, '') === 'close';
 
 // Display helper: render CFA origins without parentheses for the
 // Expected Source / CFA Serviceability Check columns only.
@@ -1542,6 +1545,21 @@ async function run() {
       remarkRaw = 'close';
     }
 
+    /* ── CONDITION 54: FK-Alpha + Partial Dispatch -> never "close" ──────────
+       ADDED 2026-12-08. ONLY when client_type starts with "FK-Alpha" (any
+       capitalisation) AND Dispatch_Status = Partial Dispatch: Remark = the
+       yesterday remark for this CC as-is, EXCEPT that a yesterday "close" in any
+       spelling (Close / CLOSE / " close ") becomes blank, and no yesterday remark
+       is blank. Placed after Condition 47 so it also undoes that rule's "close"
+       for these rows (Flipkart India is on the Partial Dispatch Close list).
+       Every other row keeps the Remark computed above, untouched. */
+    const fkAlpha54 = nor(clientType).replace(/\s+/g, '').startsWith('fk-alpha')
+                   && nor(dispStatus) === 'partial dispatch';
+    if (fkAlpha54) {
+      const y54 = (ysRemark === undefined || ysRemark === null) ? '' : ysRemark;
+      remarkRaw = (String(y54).trim() === '' || isCloseWord54(y54)) ? '' : y54;
+    }
+
     /* ── CONDITION 26 (REVISED): Rea = origin validation (TRUE/FALSE) ──
        Expected Origin: item_parent map first (Munchies Waves→Rebela,
        Makhana Munchies→UD Foods), else Item_Group map (Makhana→Purnea,
@@ -1696,6 +1714,7 @@ async function run() {
       _red: isRed,
       _remarkSerial: remarkSerial,
       _remarkRaw: remarkRaw,
+      _fkAlpha54: fkAlpha54,
       _dispEDDSerial: dispEDDSerial,
       _apptSerial: apptSerial,
       _apptText: apptText,
@@ -3050,7 +3069,12 @@ async function exportToExcel() {
     // Remark (Condition 7): VLOOKUP from Yesterday on CC match
     // Condition 21 override: closed if PendKgs < OriginKgs AND >0 AND (Modern Trade/Quick Commerce) AND Avenue E-Commerce
     const remAddr = XLSX.utils.encode_cell({r:r-1, c:colIdx['Remark']});
-    if (outputRows[i]._remarkRaw === 'close') {
+    if (outputRows[i]._fkAlpha54) {
+      // CONDITION 54: FK-Alpha + Partial Dispatch -> yesterday's remark, but a
+      // "close" in any spelling (or no remark) comes out blank, never "close".
+      const yLook = `VLOOKUP(LOWER(${C('CC')}${r}),Yesterday!A$2:B$${yestRows+1},2,FALSE)`;
+      ws[remAddr] = { t:'s', f:`IFERROR(IF(LOWER(SUBSTITUTE(SUBSTITUTE(SUBSTITUTE(${yLook}," ",""),".",""),CHAR(160),""))="close","",${yLook}),"")` };
+    } else if (outputRows[i]._remarkRaw === 'close') {
       // CONDITION 45: bypass the VLOOKUP and write the literal so the file
       // matches the preview, whatever the Yesterday sheet holds for this CC.
       ws[remAddr] = { t:'s', v:'close' };
