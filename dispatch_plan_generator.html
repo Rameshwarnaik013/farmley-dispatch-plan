@@ -142,7 +142,7 @@ tr.red-row:hover td{background:rgba(255,68,68,.13);}
 <body>
 <div class="app">
   <header>
-    <div class="badge">FARMLEY LOGISTICS · v2026-12-08.1</div>
+    <div class="badge">FARMLEY LOGISTICS · v2026-12-09.1</div>
     <h1>Dispatch Plan Generator</h1>
     <p class="subtitle">Upload the daily dump — masters are already loaded — to generate today's plan with freight ranking</p>
   </header>
@@ -292,6 +292,7 @@ const CONDITIONS = [
   { sno:52, col:'Distance from Origin', rule:'ADDED 2026-12-02, REBUILT 2026-12-02 on the FTL feasibility planner\'s method. New LAST column of the preview and the exported main sheet: the ROAD distance in kilometres from the origin\'s own point to the row\'s Shipping Pincode, as measured by OSRM (router.project-osrm.org), one call per origin against up to 90 destinations, retrying on HTTP 429 with a growing pause. Every figure is a real measurement — a pair OSRM cannot answer is left blank, never approximated, so measured and guessed distances are never mixed in one column. Pincode coordinates come from pincodes.js, the India Post "All India _ Pincode" master bundled with the app (19,550 pincodes), so NOTHING is geocoded over the network — that is what makes Purnea work, OpenStreetMap having no entry for its postcode while India Post does. A pincode the master does not carry falls back to the mean of its 5-, then 4-, then 3-digit prefix, counted in the run log. Origin points come from the editable "Origin Pincodes" master (Origin, Pincode, Latitude, Longitude), whose coordinates win over the pincode master because they are the actual dispatching points; move one and every distance measured from that origin is dropped and re-measured. TIMING: the plan is built and drawn from the cache alone, so the run is never held up by the network; Generate then measures whatever is missing and fills the column in, Export measures anything still missing before writing the workbook, and the "Distances" button does the same on demand — so the column is never silently empty. Measured pairs are cached in this browser, so only the first run that meets a new pincode costs anything. Only pincodes are ever sent — no customer, address or order detail. Purely additive: no other column, condition or freight figure is touched.' },
   { sno:53, col:'Customer Amount', rule:'ADDED 2026-12-04, and turned from a verdict into THE FIGURE ITSELF the same day. A FIFTH input file, optional like Lead Time, Appointments and Dispatch Plan_yesterday: one row per customer, carrying Customer, Customer Group, KAM and Customer Amount. Every output row takes its own Customer — which came from input 1, the Dump — finds the row with that Customer in this fifth file, and prints that row\'s Customer Amount in the new LAST column of the preview and the exported main sheet. Input 1 supplies the key, input 5 the value. THERE IS NO VALIDATION: until 2026-12-04 this column read "payment issue" whenever the amount was 0 or more and was blank for a negative one, and by instruction that test is gone entirely — the amount is printed whatever its sign, so 651, -23978 and 0 all appear as they stand, and nothing in the output says "this customer is a problem" any more; the reader judges from the number. The amount is written as a NUMBER so the column sums, sorts and filters in Excel, with thousands separators stripped first, so -23,978 lands as -23978; an amount that is NOT a number is passed through as its raw text rather than dropped, so a stray "NA" or "-" stays visible. BLANK MEANS THERE WAS NOTHING TO FETCH — a customer the file does not list, a blank Customer on the row, an empty amount cell, or no file uploaded at all — so 0 and blank look alike at a glance but mean opposite things: a real balance of zero, against no figure held for them. Matching is EXACT once both sides are normalised: trimmed, lower-cased, runs of whitespace collapsed and non-breaking spaces (the usual Excel export artefact) turned into ordinary ones. There is deliberately NO fuzzy or partial matching — "A R Traders" and "A R Tradars" are two different customers, and a borrowed figure is worse than an empty cell. If one customer appears on several rows the FIRST is used and the rest are counted in the run log rather than summed, because this file is one row per customer and a repeat is far likelier a data error than a split ledger. The file\'s Customer Group and KAM columns are read past, not used: no customer_group filter was asked for, so every row is looked up whatever its group. PURELY ADDITIVE — it writes only its own column; Priority, Rea, Source Check, Moq validation, Distance from Origin, the freight figures and every other condition are untouched, no row is ever dropped or blocked, and the pivot sheets and Freight Comparison sheet are unchanged. It runs as a second pass and rewrites the whole column each time, so it is idempotent.' },
   { sno:54, col:'Remark — FK-Alpha Partial Dispatch (never close)', rule:'ADDED 2026-12-08. Applies ONLY when client_type starts with FK-Alpha (capitals ignored) AND Dispatch_Status = Partial Dispatch. For those rows Remark = the Remark of the same CC (Sales_Order_No + Item_Code) in Dispatch Plan_yesterday, exactly as-is (date or text). If that remark is close in any spelling (close, Close, CLOSE, with spaces), or there is no remark, Remark is left EMPTY. Remark is never close for these rows, in the preview or the downloaded file. This overrides Condition 47 (Partial Dispatch Close list, which includes Flipkart India Private Limited) for these rows only. Every other row, including FK-Alpha rows that are Pending, keeps its Remark logic unchanged.' },
+  { sno:55, col:'Origin — 32g- Ladi items to the South = Rebela', rule:'ADDED 2026-12-09. When Item_Name contains 32g- Ladi (capitals and spaces ignored, so 32 g- Ladi and 32g-Ladi also count) AND Shipping State is Andhra Pradesh, Karnataka, Kerala, Tamil Nadu or Telangana, Origin = Rebela, whatever Origin the other rules gave (for example UD Foods for the Makha Shaka Stix range). It runs after Condition 50, so it also beats the Origin carried forward from Dispatch Plan_yesterday for Amazon Retail India, Vending, Category A and Telesales. It runs before Day, so Day, Group Key, freight and Distance from Origin use Rebela. Rea, Expected Source, Order Corrected Remark, Source Check and Priority are deliberately left unchanged, so Makhana Munchies lines moved to Rebela may show Rea FALSE, Expected UD Foods and Source Check FALSE. Every other row is untouched.' },
 ];
 
 /* ── CFA SKU master seed (Conditions 20, 27, 29-32) ────────────────────────
@@ -956,6 +957,8 @@ function remarkToSerial(val) {
 }
 
 const nor = s => String(s||'').trim().toLowerCase();
+/* Condition 55: Shipping States where a "32g- Ladi" item ships from Rebela. */
+const LADI_SOUTH_STATES_55 = new Set(['andhra pradesh','karnataka','kerala','tamil nadu','telangana']);
 /* Condition 54: is this remark the word "close", whatever its capitals, spaces or a stray dot? */
 const isCloseWord54 = v => typeof v === 'string' && v.toLowerCase().replace(/[\s.]+/g, '') === 'close';
 
@@ -1475,6 +1478,19 @@ async function run() {
     const yestOrigin = YEST_ORIGIN_GROUPS.has(nor(custGroup)) ? yesterOriginMap[nor(cc)] : undefined;
     if (yestOrigin) origin = yestOrigin;
 
+    /* ── CONDITION 55: "32g- Ladi" items to the South -> Origin = Rebela ──
+       ADDED 2026-12-09. Item_Name contains "32g- Ladi" (capitals and spaces
+       ignored, so "32 g- Ladi" and "32g-Ladi" count too) AND Shipping State is
+       Andhra Pradesh, Karnataka, Kerala, Tamil Nadu or Telangana -> Origin =
+       Rebela, whatever the rules above gave. Placed AFTER Condition 50 on
+       purpose: it beats yesterday's carried-forward Origin for these rows.
+       Runs before Day, so Day, freight and distance use Rebela. Rea, Expected
+       Source, Order Corrected Remark, Source Check and Priority are NOT changed
+       (user decision) and may flag these rows. Every other row is untouched. */
+    const rebela55 = nor(itemName).replace(/\s+/g, '').includes('32g-ladi')
+                  && LADI_SOUTH_STATES_55.has(nor(shipState));
+    if (rebela55) origin = 'Rebela';
+
     /* CONDITION 5: Day from Lead Time */
     const day = ltMap[nor(origin)+'||'+nor(shipState)] || 0;
 
@@ -1715,6 +1731,7 @@ async function run() {
       _remarkSerial: remarkSerial,
       _remarkRaw: remarkRaw,
       _fkAlpha54: fkAlpha54,
+      _rebela55: rebela55,
       _dispEDDSerial: dispEDDSerial,
       _apptSerial: apptSerial,
       _apptText: apptText,
@@ -3135,7 +3152,9 @@ async function exportToExcel() {
        Origin as the fallback when the CC is missing or its Origin is blank.
        Only emitted for rows that actually matched, so every other row keeps
        its plain value and no formula can blank an Origin. */
-    if (outputRows[i]._yestOrigin) {
+    /* Condition 55 rows keep the plain "Rebela" value: the rule beats yesterday's
+       Origin, so the yesterday VLOOKUP must not be written over it. */
+    if (outputRows[i]._yestOrigin && !outputRows[i]._rebela55) {
       const yoLit = String(outputRows[i].Origin || '').replace(/"/g, '""');
       const yoLook = `VLOOKUP(LOWER(${C('CC')}${r}),Yesterday!A$2:C$${yestRows+1},3,FALSE)`;
       ws[XLSX.utils.encode_cell({r:r-1, c:colIdx['Origin']})] =
