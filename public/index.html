@@ -142,7 +142,7 @@ tr.red-row:hover td{background:rgba(255,68,68,.13);}
 <body>
 <div class="app">
   <header>
-    <div class="badge">FARMLEY LOGISTICS · v2026-12-09.1</div>
+    <div class="badge">FARMLEY LOGISTICS · v2026-12-10.1</div>
     <h1>Dispatch Plan Generator</h1>
     <p class="subtitle">Upload the daily dump — masters are already loaded — to generate today's plan with freight ranking</p>
   </header>
@@ -293,6 +293,7 @@ const CONDITIONS = [
   { sno:53, col:'Customer Amount', rule:'ADDED 2026-12-04, and turned from a verdict into THE FIGURE ITSELF the same day. A FIFTH input file, optional like Lead Time, Appointments and Dispatch Plan_yesterday: one row per customer, carrying Customer, Customer Group, KAM and Customer Amount. Every output row takes its own Customer — which came from input 1, the Dump — finds the row with that Customer in this fifth file, and prints that row\'s Customer Amount in the new LAST column of the preview and the exported main sheet. Input 1 supplies the key, input 5 the value. THERE IS NO VALIDATION: until 2026-12-04 this column read "payment issue" whenever the amount was 0 or more and was blank for a negative one, and by instruction that test is gone entirely — the amount is printed whatever its sign, so 651, -23978 and 0 all appear as they stand, and nothing in the output says "this customer is a problem" any more; the reader judges from the number. The amount is written as a NUMBER so the column sums, sorts and filters in Excel, with thousands separators stripped first, so -23,978 lands as -23978; an amount that is NOT a number is passed through as its raw text rather than dropped, so a stray "NA" or "-" stays visible. BLANK MEANS THERE WAS NOTHING TO FETCH — a customer the file does not list, a blank Customer on the row, an empty amount cell, or no file uploaded at all — so 0 and blank look alike at a glance but mean opposite things: a real balance of zero, against no figure held for them. Matching is EXACT once both sides are normalised: trimmed, lower-cased, runs of whitespace collapsed and non-breaking spaces (the usual Excel export artefact) turned into ordinary ones. There is deliberately NO fuzzy or partial matching — "A R Traders" and "A R Tradars" are two different customers, and a borrowed figure is worse than an empty cell. If one customer appears on several rows the FIRST is used and the rest are counted in the run log rather than summed, because this file is one row per customer and a repeat is far likelier a data error than a split ledger. The file\'s Customer Group and KAM columns are read past, not used: no customer_group filter was asked for, so every row is looked up whatever its group. PURELY ADDITIVE — it writes only its own column; Priority, Rea, Source Check, Moq validation, Distance from Origin, the freight figures and every other condition are untouched, no row is ever dropped or blocked, and the pivot sheets and Freight Comparison sheet are unchanged. It runs as a second pass and rewrites the whole column each time, so it is idempotent.' },
   { sno:54, col:'Remark — FK-Alpha Partial Dispatch (never close)', rule:'ADDED 2026-12-08. Applies ONLY when client_type starts with FK-Alpha (capitals ignored) AND Dispatch_Status = Partial Dispatch. For those rows Remark = the Remark of the same CC (Sales_Order_No + Item_Code) in Dispatch Plan_yesterday, exactly as-is (date or text). If that remark is close in any spelling (close, Close, CLOSE, with spaces), or there is no remark, Remark is left EMPTY. Remark is never close for these rows, in the preview or the downloaded file. This overrides Condition 47 (Partial Dispatch Close list, which includes Flipkart India Private Limited) for these rows only. Every other row, including FK-Alpha rows that are Pending, keeps its Remark logic unchanged.' },
   { sno:55, col:'Origin — 32g- Ladi items to the South = Rebela', rule:'ADDED 2026-12-09. When Item_Name contains 32g- Ladi (capitals and spaces ignored, so 32 g- Ladi and 32g-Ladi also count) AND Shipping State is Andhra Pradesh, Karnataka, Kerala, Tamil Nadu or Telangana, Origin = Rebela, whatever Origin the other rules gave (for example UD Foods for the Makha Shaka Stix range). It runs after Condition 50, so it also beats the Origin carried forward from Dispatch Plan_yesterday for Amazon Retail India, Vending, Category A and Telesales. It runs before Day, so Day, Group Key, freight and Distance from Origin use Rebela. Rea, Expected Source, Order Corrected Remark, Source Check and Priority are deliberately left unchanged, so Makhana Munchies lines moved to Rebela may show Rea FALSE, Expected UD Foods and Source Check FALSE. Every other row is untouched.' },
+  { sno:56, col:'Payment Terms', rule:'ADDED 2026-12-10. New column right after Customer Amount, in the preview and the downloaded file. Each row takes its Customer from the Dump, finds that customer in the fifth input file (Advance Payment) and copies its Payment Terms exactly as written, for example ADVANCE. The customer is matched the same way as Customer Amount (Condition 53): capitals and extra spaces ignored, otherwise an exact match, and the first row wins if a customer is repeated. Blank when the customer is not in the file, the cell is empty, no file was uploaded, or the file has no Payment Terms column, so an older file without it still works. Information only: no row is dropped and no other column or condition is changed.' },
 ];
 
 /* ── CFA SKU master seed (Conditions 20, 27, 29-32) ────────────────────────
@@ -742,7 +743,7 @@ const CARDS = [
   { key:'appointments', name:'Appointments',            desc:'PO-No → Appointment dates (optional)',    icon:'📅' },
   { key:'yesterday',    name:'Dispatch Plan_yesterday', desc:'Previous day plan, remarks (optional)',   icon:'📋' },
   /* CONDITION 53 - optional, like the three above it. */
-  { key:'advance',      name:'Advance Payment',         desc:'Customer → Customer Amount (optional)',   icon:'💰' },
+  { key:'advance',      name:'Advance Payment',         desc:'Customer → Amount, Payment Terms (optional)',   icon:'💰' },
 ];
 
 const grid = document.getElementById('uploadGrid');
@@ -1039,6 +1040,8 @@ async function run() {
     const a0 = advData[0];
     const cCust = fc(a0, 'Customer', 'Customer Name', 'Customer_Name', 'customer');
     const cAmt  = fc(a0, 'Customer Amount', 'Customer_Amount', 'customer amount', 'Amount');
+    /* CONDITION 56: absent in an older 4-column file -> terms stay blank. */
+    const cTerm = fc(a0, 'Payment Terms', 'Payment_Terms', 'Payment Term');
     advData.forEach(r => {
       const k = normCust(r[cCust]);
       if (!k) return;
@@ -1048,7 +1051,8 @@ async function run() {
          through as it stands rather than dropped. */
       const txt = String(r[cAmt] == null ? '' : r[cAmt]).trim();
       const n = parseFloat(txt.replace(/[,\s\u00a0]/g, ''));
-      advIndex[k] = { amt: isNaN(n) ? null : n, raw: txt };
+      advIndex[k] = { amt: isNaN(n) ? null : n, raw: txt,
+                      terms: String(r[cTerm] == null ? '' : r[cTerm]).trim() };
     });
     log(`Advance Payment: ${Object.keys(advIndex).length} customer(s) indexed`
       + (advDupes ? ` · ${advDupes} repeated name(s) ignored, first row wins` : ''), 'ok');
@@ -2341,6 +2345,11 @@ function pendingDistancePairs() {
    no row is ever dropped or blocked. Runs as a second pass, and rewrites
    the whole column each time, so it is idempotent. */
 const ADV_COL = 'Customer Amount';
+/* CONDITION 56 (added 2026-12-10): Payment Terms, copied as text from the same
+   row of the same file that Customer Amount comes from. Information only - no
+   other column reads it. Blank when the customer is not in the file, the cell
+   is empty, or the file has no Payment Terms column. */
+const TERMS_COL = 'Payment Terms';
 
 /* Shared by the index and the lookup, so both sides normalise identically. */
 const normCust = v => String(v == null ? '' : v)
@@ -2350,10 +2359,12 @@ function applyAdvance(rows) {
   let filled = 0, noMatch = 0, asText = 0;
   rows.forEach(r => {
     r[ADV_COL] = '';
+    r[TERMS_COL] = '';
     const k = normCust(r.Customer);
     if (!k) { noMatch++; return; }
     const hit = advIndex[k];
     if (hit === undefined) { noMatch++; return; }
+    r[TERMS_COL] = hit.terms;
     if (hit.amt === null) {
       /* Not a number - copy the cell through as it stands so a stray "NA"
          or "-" is visible instead of silently vanishing. An empty amount
@@ -2540,7 +2551,9 @@ const PREVIEW_COLS = [
   'Source Check','charge weight','Lowest 1','Lowest Score 1','Lowest 2','Lowest Score 2',
   'Moq validation','Distance from Origin',
   // Condition 53 - advance payment lookup on Customer.
-  ADV_COL
+  ADV_COL,
+  // Condition 56 - payment terms from the same file.
+  TERMS_COL
 ];
 
 function renderTable(rows) {
@@ -2589,7 +2602,9 @@ const EXPORT_COLS = [
   // Condition 52 - measured road km from the origin to the shipping pincode.
   'Distance from Origin',
   // Condition 53 - advance payment lookup on Customer.
-  ADV_COL
+  ADV_COL,
+  // Condition 56 - payment terms from the same file.
+  TERMS_COL
 ];
 
 const DATE_COLS = new Set(['Sales_Order_Date','po_expiry_date','Appt','Remark','If Dispatched, then EDD','Delivery_Date','DATE(tso.sales_order_confirmation_date)']);
