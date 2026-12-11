@@ -142,7 +142,7 @@ tr.red-row:hover td{background:rgba(255,68,68,.13);}
 <body>
 <div class="app">
   <header>
-    <div class="badge">FARMLEY LOGISTICS · v2026-12-10.1</div>
+    <div class="badge">FARMLEY LOGISTICS · v2026-12-11.1</div>
     <h1>Dispatch Plan Generator</h1>
     <p class="subtitle">Upload the daily dump — masters are already loaded — to generate today's plan with freight ranking</p>
   </header>
@@ -294,6 +294,7 @@ const CONDITIONS = [
   { sno:54, col:'Remark — FK-Alpha Partial Dispatch (never close)', rule:'ADDED 2026-12-08. Applies ONLY when client_type starts with FK-Alpha (capitals ignored) AND Dispatch_Status = Partial Dispatch. For those rows Remark = the Remark of the same CC (Sales_Order_No + Item_Code) in Dispatch Plan_yesterday, exactly as-is (date or text). If that remark is close in any spelling (close, Close, CLOSE, with spaces), or there is no remark, Remark is left EMPTY. Remark is never close for these rows, in the preview or the downloaded file. This overrides Condition 47 (Partial Dispatch Close list, which includes Flipkart India Private Limited) for these rows only. Every other row, including FK-Alpha rows that are Pending, keeps its Remark logic unchanged.' },
   { sno:55, col:'Origin — 32g- Ladi items to the South = Rebela', rule:'ADDED 2026-12-09. When Item_Name contains 32g- Ladi (capitals and spaces ignored, so 32 g- Ladi and 32g-Ladi also count) AND Shipping State is Andhra Pradesh, Karnataka, Kerala, Tamil Nadu or Telangana, Origin = Rebela, whatever Origin the other rules gave (for example UD Foods for the Makha Shaka Stix range). It runs after Condition 50, so it also beats the Origin carried forward from Dispatch Plan_yesterday for Amazon Retail India, Vending, Category A and Telesales. It runs before Day, so Day, Group Key, freight and Distance from Origin use Rebela. Rea, Expected Source, Order Corrected Remark, Source Check and Priority are deliberately left unchanged, so Makhana Munchies lines moved to Rebela may show Rea FALSE, Expected UD Foods and Source Check FALSE. Every other row is untouched.' },
   { sno:56, col:'Payment Terms', rule:'ADDED 2026-12-10. New column right after Customer Amount, in the preview and the downloaded file. Each row takes its Customer from the Dump, finds that customer in the fifth input file (Advance Payment) and copies its Payment Terms exactly as written, for example ADVANCE. The customer is matched the same way as Customer Amount (Condition 53): capitals and extra spaces ignored, otherwise an exact match, and the first row wins if a customer is repeated. Blank when the customer is not in the file, the cell is empty, no file was uploaded, or the file has no Payment Terms column, so an older file without it still works. Information only: no row is dropped and no other column or condition is changed.' },
+  { sno:57, col:'Origin (Sodexo, never CFA)', rule:'ADDED 2026-12-11. Only when Customer is Sodexo India Services Private Limited (capitals and extra spaces ignored): Origin is never a CFA. First match wins. (1) A 32g- Ladi item shipping to the 5 southern states stays Rebela (Condition 55). (2) The item source plant from Condition 26: item_parent Munchies Waves and Munchies Waves-Airlines -> Rebela, Makhana Munchies -> UD Foods; else Item_Group Makhana -> Purnea, and Cashewnut, Dry Fruit Mix, Almonds, Apricot, Seeds, Raisins, Dates, Walnut, Pistachio, Desserts, Fig, Dried Fruits, Dry Fruit Combo, Gifting -> Indore. (3) An item in neither list takes the Branch map from Condition 28, and a Branch that maps to a CFA or is not in that map -> Indore. Applied after every other Origin rule and before Day, so Day, Rea, freight and distance use it. Every other customer and every other column rule is unchanged.' },
 ];
 
 /* ── CFA SKU master seed (Conditions 20, 27, 29-32) ────────────────────────
@@ -1495,6 +1496,23 @@ async function run() {
                   && LADI_SOUTH_STATES_55.has(nor(shipState));
     if (rebela55) origin = 'Rebela';
 
+    /* ── CONDITION 57: Sodexo India -> Origin is never a CFA ──────────────────
+       ADDED 2026-12-11. Customer = Sodexo India Services Private Limited only.
+       Replaces whatever Origin the rules above gave. First match wins:
+         1. Condition 55 ("32g- Ladi" to the South)  -> Rebela, already set
+         2. Condition 26 item_parent map, then Item_Group map (its source plant)
+         3. the Condition 28 Branch map; a Branch that maps to a CFA, or is not
+            in the map, -> Indore
+       Placed last among the Origin rules and before Day, so Day, Rea, freight
+       and distance use it. The CFA-serviceability columns are NOT changed. */
+    const sodexo57 = normCust(customerVal) === 'sodexo india services private limited';
+    if (sodexo57 && !rebela55) {
+      const item57 = REA_ITEM_PARENT_ORIGIN[nor(row[COL.ItemParent] || row['item_parent'] || '')]
+                  ?? REA_ITEM_GROUP_ORIGIN[nor(row[COL.ItemGroup] || row['Item_Group'] || '')];
+      const branch57 = QC_BRANCH_ORIGIN[nor(row[COL.Branch])];
+      origin = item57 || (branch57 && !/^cfa/i.test(branch57) ? branch57 : 'Indore');
+    }
+
     /* CONDITION 5: Day from Lead Time */
     const day = ltMap[nor(origin)+'||'+nor(shipState)] || 0;
 
@@ -1736,6 +1754,7 @@ async function run() {
       _remarkRaw: remarkRaw,
       _fkAlpha54: fkAlpha54,
       _rebela55: rebela55,
+      _sodexo57: sodexo57,
       _dispEDDSerial: dispEDDSerial,
       _apptSerial: apptSerial,
       _apptText: apptText,
@@ -3168,8 +3187,9 @@ async function exportToExcel() {
        Only emitted for rows that actually matched, so every other row keeps
        its plain value and no formula can blank an Origin. */
     /* Condition 55 rows keep the plain "Rebela" value: the rule beats yesterday's
-       Origin, so the yesterday VLOOKUP must not be written over it. */
-    if (outputRows[i]._yestOrigin && !outputRows[i]._rebela55) {
+       Origin, so the yesterday VLOOKUP must not be written over it. Same for
+       Condition 57 (Sodexo) rows. */
+    if (outputRows[i]._yestOrigin && !outputRows[i]._rebela55 && !outputRows[i]._sodexo57) {
       const yoLit = String(outputRows[i].Origin || '').replace(/"/g, '""');
       const yoLook = `VLOOKUP(LOWER(${C('CC')}${r}),Yesterday!A$2:C$${yestRows+1},3,FALSE)`;
       ws[XLSX.utils.encode_cell({r:r-1, c:colIdx['Origin']})] =
