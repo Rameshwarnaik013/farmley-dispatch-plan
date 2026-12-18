@@ -142,7 +142,7 @@ tr.red-row:hover td{background:rgba(255,68,68,.13);}
 <body>
 <div class="app">
   <header>
-    <div class="badge">FARMLEY LOGISTICS · v2026-12-11.1</div>
+    <div class="badge">FARMLEY LOGISTICS · v2026-12-18.1</div>
     <h1>Dispatch Plan Generator</h1>
     <p class="subtitle">Upload the daily dump — masters are already loaded — to generate today's plan with freight ranking</p>
   </header>
@@ -295,6 +295,7 @@ const CONDITIONS = [
   { sno:55, col:'Origin — 32g- Ladi items to the South = Rebela', rule:'ADDED 2026-12-09. When Item_Name contains 32g- Ladi (capitals and spaces ignored, so 32 g- Ladi and 32g-Ladi also count) AND Shipping State is Andhra Pradesh, Karnataka, Kerala, Tamil Nadu or Telangana, Origin = Rebela, whatever Origin the other rules gave (for example UD Foods for the Makha Shaka Stix range). It runs after Condition 50, so it also beats the Origin carried forward from Dispatch Plan_yesterday for Amazon Retail India, Vending, Category A and Telesales. It runs before Day, so Day, Group Key, freight and Distance from Origin use Rebela. Rea, Expected Source, Order Corrected Remark, Source Check and Priority are deliberately left unchanged, so Makhana Munchies lines moved to Rebela may show Rea FALSE, Expected UD Foods and Source Check FALSE. Every other row is untouched.' },
   { sno:56, col:'Payment Terms', rule:'ADDED 2026-12-10. New column right after Customer Amount, in the preview and the downloaded file. Each row takes its Customer from the Dump, finds that customer in the fifth input file (Advance Payment) and copies its Payment Terms exactly as written, for example ADVANCE. The customer is matched the same way as Customer Amount (Condition 53): capitals and extra spaces ignored, otherwise an exact match, and the first row wins if a customer is repeated. Blank when the customer is not in the file, the cell is empty, no file was uploaded, or the file has no Payment Terms column, so an older file without it still works. Information only: no row is dropped and no other column or condition is changed.' },
   { sno:57, col:'Origin (Sodexo, never CFA)', rule:'ADDED 2026-12-11. Only when Customer is Sodexo India Services Private Limited (capitals and extra spaces ignored): Origin is never a CFA. First match wins. (1) A 32g- Ladi item shipping to the 5 southern states stays Rebela (Condition 55). (2) The item source plant from Condition 26: item_parent Munchies Waves and Munchies Waves-Airlines -> Rebela, Makhana Munchies -> UD Foods; else Item_Group Makhana -> Purnea, and Cashewnut, Dry Fruit Mix, Almonds, Apricot, Seeds, Raisins, Dates, Walnut, Pistachio, Desserts, Fig, Dried Fruits, Dry Fruit Combo, Gifting -> Indore. (3) An item in neither list takes the Branch map from Condition 28, and a Branch that maps to a CFA or is not in that map -> Indore. Applied after every other Origin rule and before Day, so Day, Rea, freight and distance use it. Every other customer and every other column rule is unchanged.' },
+  { sno:58, col:'Origin (Stix items by Shipping State)', rule:'ADDED 2026-12-18. When Item_Name contains Stix (any capitals), Origin is set by Shipping State. Rebela: Andhra Pradesh, Karnataka, Kerala, Tamil Nadu, Telangana, Lakshadweep, Puducherry, Goa, Gujarat, Maharashtra, Dadra and Nagar Haveli, Daman and Diu, Madhya Pradesh, Chhattisgarh. UD Foods: Haryana, Himachal Pradesh, Punjab, Rajasthan, Uttar Pradesh, Uttarakhand, Chandigarh, Delhi, Jammu and Kashmir, Ladakh, Bihar, Jharkhand, Odisha, West Bengal, Arunachal Pradesh, Assam, Manipur, Meghalaya, Mizoram, Nagaland, Sikkim, Tripura. State names are matched with capitals, spaces and & ignored, and the spellings Gujrat, Uttrakhand, Leh Ladakh and Lakshwadeep also count. Applied after every other Origin rule (CFA, yesterday Origin, Quick Commerce Branch, 32g- Ladi, Sodexo) and before Day, so Day, freight and distance use it. A state not in the table keeps the Origin from the other rules. Branch, Rea, Expected Source and Source Check are not changed, so a Stix line sent to Rebela can show Rea FALSE and Expected UD Foods.' },
 ];
 
 /* ── CFA SKU master seed (Conditions 20, 27, 29-32) ────────────────────────
@@ -961,6 +962,20 @@ function remarkToSerial(val) {
 const nor = s => String(s||'').trim().toLowerCase();
 /* Condition 55: Shipping States where a "32g- Ladi" item ships from Rebela. */
 const LADI_SOUTH_STATES_55 = new Set(['andhra pradesh','karnataka','kerala','tamil nadu','telangana']);
+/* Condition 58: "Stix" items -> Origin by Shipping State (Book1 table, 2026-12-18).
+   Keys are normalised by normState58; Book1 spellings are kept beside the
+   dump's own (Gujrat/Gujarat, Uttrakhand/Uttarakhand, Leh Ladakh/Ladakh ...). */
+const normState58 = v => String(v == null ? '' : v).replace(/\u00a0/g, ' ').toLowerCase()
+  .replace(/&/g, ' and ').replace(/\s+/g, ' ').trim();
+const STIX_STATE_ORIGIN_58 = {};
+['andhra pradesh','karnataka','kerala','tamil nadu','telangana','lakshadweep','lakshwadeep',
+ 'puducherry','pondicherry','goa','gujarat','gujrat','maharashtra','dadra and nagar haveli',
+ 'dadra and nagar haveli and daman and diu','daman and diu','madhya pradesh','chhattisgarh']
+  .forEach(k => { STIX_STATE_ORIGIN_58[k] = 'Rebela'; });
+['haryana','himachal pradesh','punjab','rajasthan','uttar pradesh','uttarakhand','uttrakhand',
+ 'chandigarh','delhi','jammu and kashmir','ladakh','leh ladakh','bihar','jharkhand','odisha','orissa',
+ 'west bengal','arunachal pradesh','assam','manipur','meghalaya','mizoram','nagaland','sikkim','tripura']
+  .forEach(k => { STIX_STATE_ORIGIN_58[k] = 'UD Foods'; });
 /* Condition 54: is this remark the word "close", whatever its capitals, spaces or a stray dot? */
 const isCloseWord54 = v => typeof v === 'string' && v.toLowerCase().replace(/[\s.]+/g, '') === 'close';
 
@@ -1513,6 +1528,18 @@ async function run() {
       origin = item57 || (branch57 && !/^cfa/i.test(branch57) ? branch57 : 'Indore');
     }
 
+    /* ── CONDITION 58: "Stix" items -> Origin by Shipping State ───────────────
+       ADDED 2026-12-18. Item_Name contains "Stix" (any capitals): Origin =
+       Rebela for the 14 South/West states, UD Foods for the 22 North/East
+       states (STIX_STATE_ORIGIN_58). Placed LAST among the Origin rules, so it
+       beats CFA, yesterday's Origin (50), the Quick Commerce Branch map (28) and
+       Sodexo (57). A state not in the table keeps the Origin computed above.
+       Branch is NOT changed. Rea, Expected Source and Source Check are NOT
+       changed (same choice as Condition 55). Runs before Day. */
+    const stixOrigin58 = /stix/i.test(itemName) ? STIX_STATE_ORIGIN_58[normState58(shipState)] : undefined;
+    const stix58 = !!stixOrigin58;
+    if (stix58) origin = stixOrigin58;
+
     /* CONDITION 5: Day from Lead Time */
     const day = ltMap[nor(origin)+'||'+nor(shipState)] || 0;
 
@@ -1755,6 +1782,7 @@ async function run() {
       _fkAlpha54: fkAlpha54,
       _rebela55: rebela55,
       _sodexo57: sodexo57,
+      _stix58: stix58,
       _dispEDDSerial: dispEDDSerial,
       _apptSerial: apptSerial,
       _apptText: apptText,
@@ -3188,8 +3216,8 @@ async function exportToExcel() {
        its plain value and no formula can blank an Origin. */
     /* Condition 55 rows keep the plain "Rebela" value: the rule beats yesterday's
        Origin, so the yesterday VLOOKUP must not be written over it. Same for
-       Condition 57 (Sodexo) rows. */
-    if (outputRows[i]._yestOrigin && !outputRows[i]._rebela55 && !outputRows[i]._sodexo57) {
+       Condition 57 (Sodexo) and Condition 58 (Stix) rows. */
+    if (outputRows[i]._yestOrigin && !outputRows[i]._rebela55 && !outputRows[i]._sodexo57 && !outputRows[i]._stix58) {
       const yoLit = String(outputRows[i].Origin || '').replace(/"/g, '""');
       const yoLook = `VLOOKUP(LOWER(${C('CC')}${r}),Yesterday!A$2:C$${yestRows+1},3,FALSE)`;
       ws[XLSX.utils.encode_cell({r:r-1, c:colIdx['Origin']})] =
