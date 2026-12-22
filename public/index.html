@@ -142,7 +142,7 @@ tr.red-row:hover td{background:rgba(255,68,68,.13);}
 <body>
 <div class="app">
   <header>
-    <div class="badge">FARMLEY LOGISTICS · v2026-12-22.2</div>
+    <div class="badge">FARMLEY LOGISTICS · v2026-12-22.3</div>
     <h1>Dispatch Plan Generator</h1>
     <p class="subtitle">Upload the daily dump — masters are already loaded — to generate today's plan with freight ranking</p>
   </header>
@@ -228,7 +228,7 @@ tr.red-row:hover td{background:rgba(255,68,68,.13);}
 /* ═══════════════════════════════════════════════════════════════════════════
    STATE
 ═══════════════════════════════════════════════════════════════════════════ */
-const files = { dump:null, leadtime:null, appointments:null, yesterday:null,
+const files = { dump:null, appointments:null, yesterday:null,
                 advance:null };
 let outputRows = [];
 let logLines = [];
@@ -245,7 +245,7 @@ const CONDITIONS = [
   { sno:2,  col:'Row Filter',               rule:'Keep only rows where returned_qty = 0. Delete rows where returned_qty > 0.' },
   { sno:3,  col:'Final Dispatch Status, Dispatch_Status', rule:'If any one among Origin_Indore_Status, Origin_Purnea_Status, Origin_UD_Foods_Status contains Partial Dispatch, populate columns Dispatch_Status and Final Dispatch Status as Partial Dispatch. If none contain Partial Dispatch but any contains Pending, populate columns Dispatch_Status and Final Dispatch Status as Pending. Keep only rows where Final Dispatch Status is Partial Dispatch or Pending.' },
   { sno:4,  col:'CC',                       rule:'Concatenate Sales_Order_No + Item_Code from Dump tab.' },
-  { sno:5,  col:'Day',                      rule:'VLOOKUP: Match Origin + Shipping State from Dump → LEAD TIME tab (Origin, Shipping State, Day). Fill the Day column from LEAD TIME.' },
+  { sno:5,  col:'Day',                      rule:'VLOOKUP: Match Origin + Shipping State from Dump → LEAD TIME tab (Origin, Shipping State, Day). Fill the Day column from LEAD TIME. Since 2026-12-22 the last uploaded LEAD TIME file is saved in this browser and used by every run until another file replaces it; the lookup itself is unchanged.' },
   { sno:6,  col:'Appt',                     rule:'If client_type is FK-Grocery-VS48860, FK-Hyperlocal-VS46867, or FK-Alpha-VS46867: VLOOKUP on Po_No in Appointments tab (PO-No → Appt date column). REVISED: if that cell is not a parseable date (and not a multi-date list), the raw text is now fetched as-is (e.g. "Cancelled", "Appt Not Required") instead of being dropped. If client_type is "Now": Appt = Sales_Order_Date + 14 (was + 7 until 2026-11-24).' },
   { sno:7,  col:'Remark',                   rule:'Remark is looked up directly from Dispatch Plan_yesterday using the CC column match. Fetches the Remark column exactly as-is.' },
   { sno:10, col:'If Dispatched, then EDD',  rule:'= Remark + Day (Excel serial addition). Blank if Remark is a text value (e.g. "FTL 7 May Appt", "Close", "Appt Required").' },
@@ -742,7 +742,7 @@ function deleteMasterRow(i) {
 ═══════════════════════════════════════════════════════════════════════════ */
 const CARDS = [
   { key:'dump',         name:'Dump',                    desc:'Master sales order data (required)',      icon:'📦' },
-  { key:'leadtime',     name:'LEAD TIME',               desc:'Origin × State → Days (optional)',        icon:'🗓'  },
+  { key:'leadtime',     name:'LEAD TIME',               desc:'Origin × State → Days (saved until replaced)', icon:'🗓'  },
   { key:'appointments', name:'Appointments',            desc:'PO-No → Appointment dates (optional)',    icon:'📅' },
   { key:'yesterday',    name:'Dispatch Plan_yesterday', desc:'Previous day plan, remarks (optional)',   icon:'📋' },
   /* CONDITION 53 - optional, like the three above it. */
@@ -858,7 +858,10 @@ mastersReady = initMasters().then(() => {
    FILE HANDLING
 ═══════════════════════════════════════════════════════════════════════════ */
 function handleFile(key, input) {
-  if (key === 'grn') { handleGrnFile(input); return; }
+  /* These two are saved in the browser, not re-uploaded daily. run() awaits
+     savedPending, so a fast Generate click cannot use the file being replaced. */
+  if (key === 'grn')      { savedPending = handleGrnFile(input); return; }
+  if (key === 'leadtime') { savedPending = handleLeadTimeFile(input); return; }
   const f = input.files[0]; if (!f) return;
   files[key] = f;
   document.getElementById('status-'+key).textContent = '✓ '+f.name;
@@ -867,6 +870,55 @@ function handleFile(key, input) {
   // Only Dump is mandatory — the other inputs are optional (missing ones
   // behave as empty: Day=0, no Appt lookup, no Remark carry-over).
   document.getElementById('generateBtn').disabled = !files.dump;
+}
+
+let savedPending = Promise.resolve();   // the saved-file upload in progress, if any
+
+/* ── CONDITION 5: saved LEAD TIME file ────────────────────────────────────
+   SAVED SINCE 2026-12-22, the same way as the GRN type file: the last uploaded
+   file is kept in localStorage under its own key and used by every run until
+   another file replaces it whole. A file that cannot be used is refused and the
+   saved one stays. How Day is looked up is unchanged. */
+const LT_LS_KEY = 'farmley.dispatch.leadTime.v1';
+let ltStore = null;   // { name, saved:'YYYY-MM-DD', rows:[[Origin, Shipping State, Day], ...] }
+
+function showLeadTimeStatus() {
+  const el = document.getElementById('status-leadtime'); if (!el || !ltStore) return;
+  el.textContent = `✓ Saved: ${ltStore.name} · ${ltStore.rows.length} rows · ${ltStore.saved}`;
+  el.className = 'card-status ok';
+  document.getElementById('card-leadtime').classList.add('loaded');
+}
+
+async function handleLeadTimeFile(input) {
+  const f = input.files[0]; if (!f) return;
+  const keep = ltStore ? '\n\nThe saved file (' + ltStore.name + ') is still in use.' : '';
+  try {
+    const wb = await readWB(f);
+    const grid = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header:1, defval:'' });
+    const h = (grid[0] || []).map(x => nor(x).replace(/[\s_]+/g, ''));
+    const iO = h.indexOf('origin'), iS = h.indexOf('shippingstate'), iD = h.indexOf('day');
+    if (iO < 0 || iS < 0 || iD < 0) {
+      alert('Not using that file: it needs the columns Origin, Shipping State and Day in its first row.' + keep);
+      return;
+    }
+    const rows = grid.slice(1).map(r => [r[iO] ?? '', r[iS] ?? '', r[iD] ?? '']).filter(r => nor(r[0]) && nor(r[1]));
+    if (!rows.length) { alert('Not using that file: it has no Origin and Shipping State rows.' + keep); return; }
+    const d = new Date(), p2 = n => String(n).padStart(2, '0');
+    ltStore = { name: f.name, saved: `${d.getFullYear()}-${p2(d.getMonth()+1)}-${p2(d.getDate())}`, rows };
+    try { localStorage.setItem(LT_LS_KEY, JSON.stringify(ltStore)); }
+    catch (e) {
+      alert('This browser could not save the LEAD TIME file, so it is used only until this page is closed.\n\n' + e.message);
+    }
+    showLeadTimeStatus();
+  } catch (e) { alert('Could not read that file: ' + e.message + keep); }
+  finally { input.value = ''; }
+}
+
+function loadLeadTimeFromStorage() {
+  try {
+    const g = JSON.parse(localStorage.getItem(LT_LS_KEY) || 'null');
+    if (g && Array.isArray(g.rows) && g.rows.length) ltStore = g;
+  } catch (e) { ltStore = null; }
 }
 
 /* ── CONDITION 59: GRN type file ─────────────────────────────────────────
@@ -1071,18 +1123,19 @@ async function generate() {
 
 async function run() {
   await mastersReady;          // bundled masters may still be in flight
+  await savedPending;          // a LEAD TIME / GRN type upload still being read
   log('Reading uploaded files...','info');
-  // Dump is required; the other three are optional and default to empty.
-  const [dWB,ltWB,apWB,yWB,advWB] = await Promise.all([
+  // Dump is required; the others are optional and default to empty. LEAD TIME
+  // is not read here: it comes from the saved copy (Condition 5).
+  const [dWB,apWB,yWB,advWB] = await Promise.all([
     readWB(files.dump),
-    files.leadtime     ? readWB(files.leadtime)     : null,
     files.appointments ? readWB(files.appointments) : null,
     files.yesterday    ? readWB(files.yesterday)    : null,
     files.advance      ? readWB(files.advance)      : null
   ]);
 
   const dump      = sheet2json(dWB, 0);
-  const ltData    = ltWB ? sheet2json(ltWB, 0) : [];
+  const ltData    = ltStore ? ltStore.rows.map(([o, st, d]) => ({ Origin:o, 'Shipping State':st, Day:d })) : [];
   const apptData  = apWB ? sheet2json(apWB, 0) : [];
   const yesterday = yWB  ? sheet2json(yWB, 0)  : [];
   const advData   = advWB ? sheet2json(advWB, 0) : [];
@@ -1109,6 +1162,7 @@ async function run() {
 
   log(`Dump: ${dump.length} rows | Lead Time: ${ltData.length} | Appointments: ${apptData.length} | Yesterday: ${yesterday.length}`,'ok');
   if (!ltData.length)    log('LEAD TIME not uploaded — Day defaults to 0','info');
+  else                   log(`LEAD TIME: ${ltData.length} rows from the saved file (${ltStore.saved})`,'ok');
   if (!apptData.length)  log('Appointments not uploaded — Appt blank for FK rows','info');
   if (!yesterday.length) log('Dispatch Plan_yesterday not uploaded — no Remark carry-over','info');
 
@@ -3524,6 +3578,9 @@ async function exportToExcel() {
    needs `nor`, which is declared above. */
 loadGrnFromStorage();
 showGrnStatus();
+/* CONDITION 5: same for the saved LEAD TIME file. */
+loadLeadTimeFromStorage();
+showLeadTimeStatus();
 
 </script>
 </body>
