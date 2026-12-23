@@ -142,7 +142,7 @@ tr.red-row:hover td{background:rgba(255,68,68,.13);}
 <body>
 <div class="app">
   <header>
-    <div class="badge">FARMLEY LOGISTICS · v2026-12-22.3</div>
+    <div class="badge">FARMLEY LOGISTICS · v2026-12-23.1</div>
     <h1>Dispatch Plan Generator</h1>
     <p class="subtitle">Upload the daily dump — masters are already loaded — to generate today's plan with freight ranking</p>
   </header>
@@ -263,7 +263,7 @@ const CONDITIONS = [
   { sno:23, col:'Origin → Rebela',         rule:'If item_parent is "Munchies Waves" AND Shipping State is "Tamil Nadu" → Origin = "Rebela".' },
   { sno:24, col:'po_expiry_date',          rule:'If customer_group is "Airlines" → po_expiry_date is taken from Delivery_Date column instead of po_expiry_date.' },
   { sno:25, col:'Appt (multi-date)',       rule:'When the Appointments file has multiple dates in one cell (e.g. "1-Jun-26,7-Jun-26"), the entire string is fetched as-is via lookup.' },
-  { sno:26, col:'Rea (origin validation)', rule:'REVISED — the old Yesterday lookup is cancelled. Rea is now TRUE/FALSE origin validation. Expected Origin: item_parent Munchies Waves→Rebela, Munchies Waves-Airlines→Rebela, Makhana Munchies→UD Foods (checked first); else Item_Group Makhana→Purnea, and Cashewnut/Dry Fruit Mix/Almonds/Apricot/Seeds/Raisins/Dates/Walnut/Pistachio/Desserts/Fig/Dried Fruits/Dry Fruit Combo/Gifting→Indore. TRUE if Origin equals the expected value, or Origin is CFA (GGN)/CFA (BLR) and that CFA\'s Item_Code + Shipping State checks pass. FALSE otherwise. Blank when no mapping applies and Origin is not CFA.' },
+  { sno:26, col:'Rea (origin validation)', rule:'REVISED — the old Yesterday lookup is cancelled. Rea is now TRUE/FALSE origin validation. Expected Origin: item_parent Munchies Waves→Rebela, Munchies Waves-Airlines→Rebela, Makhana Munchies→UD Foods (checked first); else Item_Group Makhana→Purnea, and Cashewnut/Dry Fruit Mix/Almonds/Apricot/Seeds/Raisins/Dates/Walnut/Pistachio/Desserts/Fig/Dried Fruits/Dry Fruit Combo/Gifting→Indore. TRUE if Origin equals the expected value, or Origin is CFA (GGN)/CFA (BLR)/CFA (MUM) and that CFA\'s Item_Code + Shipping State checks pass. FALSE otherwise. Blank when no mapping applies and Origin is not CFA.' },
   { sno:27, col:'Origin → CFA (BLR)',  rule:'Three conditions, all must be true (structurally identical to CFA (GGN)): Condition 1: customer_group must be Amazon Retail India, Category A, Vending, or HoReCa. Condition 2: Item_Code must be in the 77-code common CFA SKU list (same list as CFA (GGN); validation is on Item_Code, not Item_Name). Condition 3: Shipping State must be Andhra Pradesh, Karnataka, Kerala, Tamil Nadu, or Telangana. If all 3 are met → Origin = "CFA (BLR)". No stock check and no stock file required.' },
   { sno:28, col:'Origin (Quick Commerce)', rule:'Additive override: if customer_group is Quick Commerce AND the Branch is one of Indore, Mangalore, Haryana, RPC Purnia, Uttar Pradesh, Purnea, or Tamil Nadu, then Origin is taken from the Branch: Indore→Indore, Mangalore→CFA (BLR), Haryana→CFA (GGN), RPC Purnia→Purnea, Uttar Pradesh→UD Foods, Purnea→Purnea, Tamil Nadu→Rebela. E-Commerce is NOT affected. Any other row (including Quick Commerce with a Branch not in this list) keeps its existing Origin unchanged.' },
   { sno:29, col:'Is CFA',                  rule:'REVISED — no longer based on the Origin value. Is CFA = "Yes" when the Item_Code is in the 77-code common CFA SKU list AND the Shipping State is serviceable by a CFA; otherwise "No". Applied across all customer groups.' },
@@ -279,7 +279,7 @@ const CONDITIONS = [
   { sno:39, col:'Freight Constants / Xpressbees ODA Slab (masters)', rule:'ADDED 2026-08-25 — the per-partner numbers behind Condition 38 (Min Weight, Min Charge, Appointment Charge, whether Appointment is per-kg, FOV %, FOV Min, Fuel %, Docket Charge, and flat ODA charge) now live in their own editable "Freight Constants" tab in the Masters editor, one row per partner, instead of being hardcoded in the app. Xpressbees\' ODA is a weight-banded charge rather than a flat number, so its bands live in a second "Xpressbees ODA Slab" tab (Under (Kg) / Charge, ascending — a blank Under (Kg) on the last row means "everything above the previous band"). Edit either tab in the Masters UI to change a rate — the live preview reads them immediately, and the exported Excel VLOOKUPs its Basic/Appt/FOV/Fuel/Docket/ODA formulas against a "Freight Constants" reference sheet built from the same values (its ODA slab formula is regenerated from the current bands each export). If either tab is empty (e.g. an older master workbook without them), the app falls back to the original hardcoded values so nothing breaks.' },
   { sno:40, col:'Priority (Quick Commerce Source Check reason)', rule:'ADDED 2026-09-15, wording REVISED 2026-09-15 — additive, does not change Rea, Source Check, Expected Source, Order Corrected Remark, or Priority\'s existing Rea-FALSE reason text. When customer_group is Quick Commerce AND Rea = "TRUE" (so Priority would otherwise stay blank) AND Source Check = "FALSE", Priority is now filled with "Expected <Order Corrected Remark value>" (e.g. "Expected CFA BLR") — matching the terse "Expected X" style already used by the Rea-FALSE reason. Every other row (any other customer_group, or Rea not exactly "TRUE", or Source Check "TRUE") is unaffected.' },
   { sno:41, col:'Origin (Modern Trade / Avenue Supermarts Ltd)', rule:'ADDED 2026-09-16 — additive origin override gated on BOTH customer_group = Modern Trade AND Customer = Avenue Supermarts Ltd. By Item_Group: Makhana → Origin = Purnea; Desserts → Origin = Kundli; every other Item_Group → Origin = Indore. Runs alongside the other origin overrides (after the Quick Commerce Branch map, before Day is computed). Any row that is not both Modern Trade AND Avenue Supermarts Ltd is unaffected and keeps whatever Origin the rules above it already produced.' },
-  { sno:42, col:'CFA Regions master (Is CFA / Expected Source / CFA Serviceability Check / Order Corrected Remark / Source Check / Priority)', rule:'ADDED 2026-09-21 — the two hardcoded state lists behind Condition 30 (10 north states for CFA GGN, 5 south states for CFA BLR) now live in an editable "CFA Regions" tab in the Masters editor: one row per (CFA, Shipping State). CFA Serviceability (Is CFA, Expected Source, CFA Serviceability Check, Order Corrected Remark, Source Check, and — via Condition 40 — Priority for Quick Commerce) is built directly from this master, so ANY CFA name added there automatically gets recognised by all six columns with no code change. If the master tab is empty it falls back to today\'s exact 15 rows (CFA_REGIONS_SEED), so behaviour is unchanged until edited. Deliberately NOT touched: Origin itself is still only ever literally set to "CFA (GGN)"/"CFA (BLR)" by Conditions 19-20/27 (unchanged) — a new CFA added to this master will show up as CFA-serviceable in the six columns above without being auto-routed there, by design. CFA_CUSTOMER_GROUPS and the "CFA Check" Dump-passthrough column are also untouched.' },
+  { sno:42, col:'CFA Regions master (Is CFA / Expected Source / CFA Serviceability Check / Order Corrected Remark / Source Check / Priority)', rule:'ADDED 2026-09-21 — the two hardcoded state lists behind Condition 30 (10 north states for CFA GGN, 5 south states for CFA BLR) now live in an editable "CFA Regions" tab in the Masters editor: one row per (CFA, Shipping State). CFA Serviceability (Is CFA, Expected Source, CFA Serviceability Check, Order Corrected Remark, Source Check, and — via Condition 40 — Priority for Quick Commerce) is built directly from this master, so ANY CFA name added there automatically gets recognised by all six columns with no code change. If the master tab is empty it falls back to today\'s exact 15 rows (CFA_REGIONS_SEED), so behaviour is unchanged until edited. Deliberately NOT touched: Origin itself is still only ever literally set to "CFA (GGN)"/"CFA (BLR)" by Conditions 19-20/27, and to "CFA (MUM)" by Condition 60 — any other new CFA added to this master will show up as CFA-serviceable in the six columns above without being auto-routed there, by design. CFA_CUSTOMER_GROUPS and the "CFA Check" Dump-passthrough column are also untouched.' },
   { sno:43, col:'Remark ("Now" client_type auto-close)', rule:'MOVED to Condition 45 at the bottom of this list on 2026-10-23 (same rule, no logic change).' },
   { sno:44, col:'Moq validation',          rule:'ADDED 2026-10-09 — new LAST column of the exported main sheet, all customers. "MOQ" when Item_Group = Munchies AND Origin Kgs < 10, else blank (the threshold was 15 until 2026-11-24). Origin Kgs is the value shown in that column (Dump Origin Kgs, or Pending Kgs when blank; blank or text counts as 0). Remark and every other column are unaffected. Also on 2026-10-09: charge weight, Boxes*charge weight, Lowest 1, Lowest Score 1, Lowest 2 and Lowest Score 2 were dropped from the exported main sheet — they stay in the preview and the Freight Comparison sheet.' },
   { sno:45, col:'Remark — "Now" orders 14+ days old = close', rule:'For client_type "Now" only: Age = today\'s date (the day you click Generate) minus Sales_Order_Date, in calendar days. If Age is 14 or more, Remark = "close", replacing the yesterday remark. If Age is under 14, Remark = the yesterday remark as-is (blank if none). Every other client_type: Remark = the yesterday remark as-is, blank if none. A blank Sales_Order_Date never closes. Applies to the preview and the downloaded file. Example on 24 Nov: SO 10 Nov (14 days) = close; SO 11 Nov (13 days) = yesterday remark. (Was Condition 43; the threshold was 10 days until 2026-11-24.)' },
@@ -297,6 +297,7 @@ const CONDITIONS = [
   { sno:57, col:'Origin (Sodexo, never CFA)', rule:'ADDED 2026-12-11. Only when Customer is Sodexo India Services Private Limited (capitals and extra spaces ignored): Origin is never a CFA. First match wins. (1) A 32g- Ladi item shipping to the 5 southern states stays Rebela (Condition 55). (2) The item source plant from Condition 26: item_parent Munchies Waves and Munchies Waves-Airlines -> Rebela, Makhana Munchies -> UD Foods; else Item_Group Makhana -> Purnea, and Cashewnut, Dry Fruit Mix, Almonds, Apricot, Seeds, Raisins, Dates, Walnut, Pistachio, Desserts, Fig, Dried Fruits, Dry Fruit Combo, Gifting -> Indore. (3) An item in neither list takes the Branch map from Condition 28, and a Branch that maps to a CFA or is not in that map -> Indore. Applied after every other Origin rule and before Day, so Day, Rea, freight and distance use it. Every other customer and every other column rule is unchanged.' },
   { sno:58, col:'Origin (Stix items by Shipping State)', rule:'ADDED 2026-12-18. When Item_Name contains Stix (any capitals), Origin is set by Shipping State. Rebela: Andhra Pradesh, Karnataka, Kerala, Tamil Nadu, Telangana, Lakshadweep, Puducherry, Goa, Gujarat, Maharashtra, Dadra and Nagar Haveli, Daman and Diu, Madhya Pradesh, Chhattisgarh. UD Foods: Haryana, Himachal Pradesh, Punjab, Rajasthan, Uttar Pradesh, Uttarakhand, Chandigarh, Delhi, Jammu and Kashmir, Ladakh, Bihar, Jharkhand, Odisha, West Bengal, Arunachal Pradesh, Assam, Manipur, Meghalaya, Mizoram, Nagaland, Sikkim, Tripura. State names are matched with capitals, spaces and & ignored, and the spellings Gujrat, Uttrakhand, Leh Ladakh and Lakshwadeep also count. Applied after every other Origin rule (CFA, yesterday Origin, Quick Commerce Branch, 32g- Ladi, Sodexo) and before Day, so Day, freight and distance use it. A state not in the table keeps the Origin from the other rules. Branch, Rea, Expected Source and Source Check are not changed, so a Stix line sent to Rebela can show Rea FALSE and Expected UD Foods.' },
   { sno:59, col:'Remark (GRN TYPE Single)', rule:'ADDED 2026-12-22. New input file GRN type (ID, Customer Name, GRN TYPE). It is saved in this browser and used by every run until another file replaces it. When the Customer is Single in that file and Dispatch_Status = Partial Dispatch, Remark = close. The Customer is matched on Customer Name, or on ID when no name matches, with capitals and extra spaces ignored. A Multi customer, a customer not in the file, or no saved file changes nothing. Every existing Remark rule stays: FK-Alpha Partial Dispatch rows still never close (Condition 54), and the Partial Dispatch Close list (Condition 47) works as before.' },
+  { sno:60, col:'Origin → CFA (MUM)', rule:'ADDED 2026-12-23. Same logic as CFA (GGN) and CFA (BLR), only the Shipping States differ. Three conditions, all must be true: (1) customer_group is Amazon Retail India, Category A, Vending or HoReCa. (2) Item_Code is in the CFA SKU Master. (3) Shipping State is under CFA MUM in the CFA Regions master (Maharashtra, Goa, Gujarat, Madhya Pradesh, Daman & Diu). If all 3 are met, Origin = CFA (MUM). It runs right after the CFA (BLR) rule, so the later Origin rules (yesterday Origin, Stix, Sodexo and the rest) win over it as they do for the other two CFAs. Rea now validates a CFA (MUM) Origin on item and state, like CFA (GGN) and CFA (BLR), instead of comparing it with the item plant. Other customer groups, such as Zepto in Quick Commerce, still get CFA (MUM) only when the Dump says so.' },
 ];
 
 /* ── CFA SKU master seed (Conditions 20, 27, 29-32) ────────────────────────
@@ -442,7 +443,7 @@ const CFA_REGIONS_SEED = [
   ['CFA BLR','Telangana'], ['CFA BLR','Andhra Pradesh'], ['CFA BLR','Karnataka'],
   ['CFA BLR','Tamil Nadu'], ['CFA BLR','Kerala'],
   // Added 2026-10-21 (Sheet2 of "cfa item.xlsx"). Recognised as CFA-serviceable;
-  // Origin is NOT routed to CFA MUM (user decision).
+  // Origin IS routed to CFA (MUM) since 2026-12-23 (Condition 60).
   ['CFA MUM','Maharashtra'], ['CFA MUM','Goa'], ['CFA MUM','Gujarat'],
   ['CFA MUM','Madhya Pradesh'], ['CFA MUM','Daman & Diu'],
 ];
@@ -1102,7 +1103,7 @@ const isCloseWord54 = v => typeof v === 'string' && v.toLowerCase().replace(/[\s
 // Display helper: render CFA origins without parentheses for the
 // Expected Source / CFA Serviceability Check columns only.
 // "CFA (GGN)" -> "CFA GGN", "CFA (BLR)" -> "CFA BLR". Other values pass through.
-const cfaLabelNorm = s => String(s ?? '').replace(/CFA\s*\(\s*(GGN|BLR)\s*\)/gi, 'CFA $1');
+const cfaLabelNorm = s => String(s ?? '').replace(/CFA\s*\(\s*(GGN|BLR|MUM)\s*\)/gi, 'CFA $1');
 const fc = (obj,...names) => { for(const n of names){ const f=Object.keys(obj).find(k=>nor(k)===nor(n)); if(f)return f; } return names[0]; };
 
 /* ═══════════════════════════════════════════════════════════════════════════
@@ -1299,6 +1300,8 @@ async function run() {
     cfaRegionRows.filter(r => nor(r.CFA) === 'cfa ggn').map(r => nor(r['Shipping State'])).filter(Boolean));
   const CFA_BLR_STATES = new Set(
     cfaRegionRows.filter(r => nor(r.CFA) === 'cfa blr').map(r => nor(r['Shipping State'])).filter(Boolean));
+  const CFA_MUM_STATES = new Set(   // Condition 60
+    cfaRegionRows.filter(r => nor(r.CFA) === 'cfa mum').map(r => nor(r['Shipping State'])).filter(Boolean));
 
   /* ── CFA serviceable areas (Condition 30) ──────────────────────────
      Drives Is CFA / Expected Source / CFA Serviceability Check / Order
@@ -1306,8 +1309,8 @@ async function run() {
      master: ANY CFA name that appears there gets its own entry here
      automatically — adding a future CFA is a Masters-tab row, not a code
      change. (Origin itself is NOT touched by this — it is still only ever
-     literally set to "CFA (GGN)"/"CFA (BLR)" by Conditions 19-20/27,
-     which are unchanged.) */
+     literally set to "CFA (GGN)"/"CFA (BLR)"/"CFA (MUM)" by Conditions
+     19-20/27/60.) */
   const cfaLabelsInMaster = Array.from(new Set(cfaRegionRows.map(r => String(r.CFA||'').trim()).filter(Boolean)));
   const CFA_SERVICE_AREAS = cfaLabelsInMaster.length
     ? cfaLabelsInMaster.map(label => ({
@@ -1318,6 +1321,7 @@ async function run() {
     : [
         { label: 'CFA GGN', states: CFA_SHIPPING_STATES },
         { label: 'CFA BLR', states: CFA_BLR_STATES },
+        { label: 'CFA MUM', states: CFA_MUM_STATES },
       ];
 
   /* ── CONDITION 28: Quick Commerce Branch → Origin map ──────────────
@@ -1575,6 +1579,19 @@ async function run() {
       origin = 'CFA (BLR)';
     }
 
+    /* ── CONDITION 60: CFA (MUM) Origin Override ──────────────────────
+       ADDED 2026-12-23. Same three checks, same place in the order, as the
+       CFA (GGN) and CFA (BLR) rules; only the Shipping States differ:
+         1. customer_group is Amazon Retail India, Category A, Vending or HoReCa
+         2. Item_Code is in the common CFA list (CFA SKU Master)
+         3. Shipping State is under CFA MUM in the CFA Regions master
+       So every later Origin rule beats it exactly as it beats the other two. */
+    if (CFA_CUSTOMER_GROUPS.has(nor(custGroup))
+        && CFA_COMMON_ITEM_CODES.has(nor(itemCode))
+        && CFA_MUM_STATES.has(nor(shipState))) {
+      origin = 'CFA (MUM)';
+    }
+
     /* ── CONDITION 28: Quick Commerce Branch → Origin ─────────────────
        Additive override: ONLY when customer_group is Quick Commerce AND
        the Branch is in QC_BRANCH_ORIGIN, set Origin from the Branch map.
@@ -1774,11 +1791,10 @@ async function run() {
       ?? REA_ITEM_GROUP_ORIGIN[nor(itemGroup)];
     let reaValidation = '';
     let reaFalseReason = '';   // short reason, shown in Priority when Rea is FALSE
-    if (origin === 'CFA (GGN)' || origin === 'CFA (BLR)') {
+    const cfaStates = { 'CFA (GGN)':CFA_SHIPPING_STATES, 'CFA (BLR)':CFA_BLR_STATES, 'CFA (MUM)':CFA_MUM_STATES }[origin];
+    if (cfaStates) {
       const itemOk  = CFA_COMMON_ITEM_CODES.has(nor(itemCode));
-      const stateOk = origin === 'CFA (GGN)'
-        ? CFA_SHIPPING_STATES.has(nor(shipState))
-        : CFA_BLR_STATES.has(nor(shipState));
+      const stateOk = cfaStates.has(nor(shipState));
       reaValidation = (itemOk && stateOk) ? 'TRUE' : 'FALSE';
       if (!itemOk && !stateOk)  reaFalseReason = 'Item & state';
       else if (!itemOk)         reaFalseReason = 'Item not listed';
@@ -2042,9 +2058,10 @@ async function run() {
 
   const cfaGurgaonCount = result.filter(r => r.Origin === 'CFA (GGN)').length;
   const cfaBangaloreCount = result.filter(r => r.Origin === 'CFA (BLR)').length;
+  const cfaMumbaiCount = result.filter(r => r.Origin === 'CFA (MUM)').length;
   const fkRows = result.filter(r => ['fk-grocery-vs48860','fk-hyperlocal-vs46867','fk-alpha-vs46867'].includes(nor(r.client_type)));
   const fkWithAppt = fkRows.filter(r => r.Appt && r.Appt !== '').length;
-  log(`Rows kept: ${kept} | Rows skipped: ${skipped} | CFA Gurgaon: ${cfaGurgaonCount} | CFA Bangalore: ${cfaBangaloreCount}`,'ok');
+  log(`Rows kept: ${kept} | Rows skipped: ${skipped} | CFA Gurgaon: ${cfaGurgaonCount} | CFA Bangalore: ${cfaBangaloreCount} | CFA Mumbai: ${cfaMumbaiCount}`,'ok');
   log(`FK rows: ${fkRows.length} total | ${fkWithAppt} with Appt matched | ${fkRows.length - fkWithAppt} without Appt`,'info');
 
   renderTable(result);
@@ -2988,10 +3005,10 @@ function buildAllPivotSheets(rows) {
     const p = r.Priority || '';
     if (p) return p;
     const ocr = r['Order Corrected Remark'] || '';
-    return (ocr === 'CFA GGN' || ocr === 'CFA BLR') ? ocr : '';
+    return (ocr === 'CFA GGN' || ocr === 'CFA BLR' || ocr === 'CFA MUM') ? ocr : '';
   };
   const markLabel = label => {
-    if (label === 'CFA GGN' || label === 'CFA BLR') return '🟢 ' + label;
+    if (label === 'CFA GGN' || label === 'CFA BLR' || label === 'CFA MUM') return '🟢 ' + label;
     if (typeof label === 'string' && label.indexOf('Expected ') === 0) return '🟠 ' + label;
     if (label === 'Item not listed' || label === 'Wrong state' || label === 'Item & state') return '🔴 ' + label;
     return label;
