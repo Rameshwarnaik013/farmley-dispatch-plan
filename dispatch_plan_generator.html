@@ -142,7 +142,7 @@ tr.red-row:hover td{background:rgba(255,68,68,.13);}
 <body>
 <div class="app">
   <header>
-    <div class="badge">FARMLEY LOGISTICS · v2026-12-23.2</div>
+    <div class="badge">FARMLEY LOGISTICS · v2026-12-23.3</div>
     <h1>Dispatch Plan Generator</h1>
     <p class="subtitle">Upload the daily dump — masters are already loaded — to generate today's plan with freight ranking</p>
   </header>
@@ -298,6 +298,7 @@ const CONDITIONS = [
   { sno:58, col:'Origin (Stix items by Shipping State)', rule:'ADDED 2026-12-18. When Item_Name contains Stix (any capitals), Origin is set by Shipping State. Rebela: Andhra Pradesh, Karnataka, Kerala, Tamil Nadu, Telangana, Lakshadweep, Puducherry, Goa, Gujarat, Maharashtra, Dadra and Nagar Haveli, Daman and Diu, Madhya Pradesh, Chhattisgarh. UD Foods: Haryana, Himachal Pradesh, Punjab, Rajasthan, Uttar Pradesh, Uttarakhand, Chandigarh, Delhi, Jammu and Kashmir, Ladakh, Bihar, Jharkhand, Odisha, West Bengal, Arunachal Pradesh, Assam, Manipur, Meghalaya, Mizoram, Nagaland, Sikkim, Tripura. State names are matched with capitals, spaces and & ignored, and the spellings Gujrat, Uttrakhand, Leh Ladakh and Lakshwadeep also count. Applied after every other Origin rule (CFA, yesterday Origin, Quick Commerce Branch, 32g- Ladi, Sodexo) and before Day, so Day, freight and distance use it. A state not in the table keeps the Origin from the other rules. Branch, Rea, Expected Source and Source Check are not changed, so a Stix line sent to Rebela can show Rea FALSE and Expected UD Foods.' },
   { sno:59, col:'Remark (GRN TYPE Single)', rule:'ADDED 2026-12-22. New input file GRN type (ID, Customer Name, GRN TYPE). It is saved in this browser and used by every run until another file replaces it. When the Customer is Single in that file and Dispatch_Status = Partial Dispatch, Remark = close. The Customer is matched on Customer Name, or on ID when no name matches, with capitals and extra spaces ignored. A Multi customer, a customer not in the file, or no saved file changes nothing. Every existing Remark rule stays: FK-Alpha Partial Dispatch rows still never close (Condition 54), and the Partial Dispatch Close list (Condition 47) works as before.' },
   { sno:60, col:'Origin → CFA (MUM)', rule:'ADDED 2026-12-23. Applies to ALL customers and ALL customer groups. Two conditions, both must be true: (1) Item_Code is in the CFA SKU Master. (2) Shipping State is under CFA MUM in the CFA Regions master (Maharashtra, Goa, Gujarat, Madhya Pradesh, Daman & Diu). If both are met, Origin = CFA (MUM). It wins over the Quick Commerce Branch mapping (28) and the Origin carried forward from yesterday (50). It does not change lines set by the Avenue Supermarts Branch rule (46), and the Sodexo (57) and Stix (58) rules still win over it. CFA (GGN) and CFA (BLR) are unchanged and keep their four customer groups. Rea now validates a CFA (MUM) Origin on item and state, like the other two CFAs. A line the Dump already marks CFA (MUM) keeps it unless another rule changes it.' },
+  { sno:61, col:'Origin (Item Origin master)', rule:'ADDED 2026-12-23. The Item Origin table in the Masters tab sets the Origin of the items listed in it, for all customers and customer groups. Matching is on Item_Code and Shipping State; Item_Name is only for reading. Rows can be added, edited or deleted there. Shipping State can be ANY STATE, Among(states) = only those states, or EXCEPT(states) = every other state; a plain state name works like Among. A row naming the state wins over an EXCEPT or ANY STATE row. It wins over the other Origin rules, including the Origin carried forward from yesterday (50). Kept as they were: the Stix (58) and 32g- Ladi (55) rules are not changed by an EXCEPT or ANY STATE row, so Stix items to Maharashtra, Gujarat, Goa and the other South/West states stay Rebela; to change one, add a row with Among(that state). Sodexo (57) never gets a CFA. Items not in the table follow the existing rules. Rea, Expected Source and Source Check logic is unchanged.' },
 ];
 
 /* ── CFA SKU master seed (Conditions 20, 27, 29-32) ────────────────────────
@@ -489,6 +490,34 @@ const ORIGIN_PIN_SEED = [
   ['UD Foods',    '201001', '28.6845277', '77.52475'  ],  // lands in Ghaziabad, UP
 ];
 
+/* CONDITION 61: item-level Origin (user file Book1.xlsx, 2026-12-23).
+   Shipping State is one of: ANY STATE | Among(state, state) | EXCEPT(state, state).
+   A plain state name, or several separated by commas, means the same as Among. */
+const ITEM_ORIGIN_SEED = [
+  /* Item_Name, Origin, Item_Code, Shipping State */
+  ['Makha Shaka Achari Stix Farmley Pillow Pouch 33 g', 'Rebela', 'Makhana_7-30159', 'Among(Andhra Pradesh, Karnataka, Kerala, Tamil Nadu,Telangana)'],
+  ['Makha Shaka Flaming Hot Stix Farmley Pillow Pouch 33g', 'Rebela', 'Makhana_7-30158', 'Among(Andhra Pradesh, Karnataka, Kerala, Tamil Nadu,Telangana)'],
+  ['Makha Shaka Masala Stix Farmley Pillow Pouch 33 g', 'Rebela', 'Makhana_7-30157', 'Among(Andhra Pradesh, Karnataka, Kerala, Tamil Nadu,Telangana)'],
+  ['Makha Shaka Tomato Stix Farmley Pillow Pouch 33 g', 'Rebela', 'Makhana_7-30160', 'Among(Andhra Pradesh, Karnataka, Kerala, Tamil Nadu,Telangana)'],
+  ['Makha Shaka Aachari Stix Farmley Pillow Pouch 32g- Ladi', 'Rebela', 'Makhana_7-30206', 'Among(Andhra Pradesh, Karnataka, Kerala, Tamil Nadu,Telangana)'],
+  ['Makha Shaka Flaming Hot Stix Farmley Pillow Pouch 32g- Ladi', 'Rebela', 'Makhana_7-30207', 'Among(Andhra Pradesh, Karnataka, Kerala, Tamil Nadu,Telangana)'],
+  ['Makha Shaka Masala Stix Farmley Pillow Pouch 32g- Ladi', 'Rebela', 'Makhana_7-30208', 'Among(Andhra Pradesh, Karnataka, Kerala, Tamil Nadu,Telangana)'],
+  ['Makha Shaka Tomato Stix Farmley Pillow Pouch 32g- Ladi', 'Rebela', 'Makhana_7-30209', 'Among(Andhra Pradesh, Karnataka, Kerala, Tamil Nadu,Telangana)'],
+  ['Makha Shaka Imli Waves Farmley Pillow Pouch 32g- Ladi', 'Rebela', 'Makhana_7-30211', 'ANY STATE'],
+  ['Makha Shaka Cheese Waves Farmley Pillow Pouch 32 g- Ladi', 'Rebela', 'Makhana_7-30210', 'ANY STATE'],
+  ['Makha Shaka Imli Waves Farmley Pillow Pouch 70 g', 'Rebela', 'Makhana_7-30137', 'ANY STATE'],
+  ['Makha Shaka Cheese Waves Farmley Pillow Pouch 70 g', 'Rebela', 'Makhana_7-30138', 'ANY STATE'],
+  ['Makha Shaka Cheese Waves 15 g Pillow Pouch Indigo', 'Rebela', 'Makhana_7-30182', 'ANY STATE'],
+  ['Makha Shaka Achari Stix Farmley Pillow Pouch 33 g', 'UD Foods', 'Makhana_7-30159', 'EXCEPT(Andhra Pradesh, Karnataka, Kerala, Tamil Nadu,Telangana)'],
+  ['Makha Shaka Flaming Hot Stix Farmley Pillow Pouch 33g', 'UD Foods', 'Makhana_7-30158', 'EXCEPT(Andhra Pradesh, Karnataka, Kerala, Tamil Nadu,Telangana)'],
+  ['Makha Shaka Masala Stix Farmley Pillow Pouch 33 g', 'UD Foods', 'Makhana_7-30157', 'EXCEPT(Andhra Pradesh, Karnataka, Kerala, Tamil Nadu,Telangana)'],
+  ['Makha Shaka Tomato Stix Farmley Pillow Pouch 33 g', 'UD Foods', 'Makhana_7-30160', 'EXCEPT(Andhra Pradesh, Karnataka, Kerala, Tamil Nadu,Telangana)'],
+  ['Makha Shaka Aachari Stix Farmley Pillow Pouch 32g- Ladi', 'UD Foods', 'Makhana_7-30206', 'EXCEPT(Andhra Pradesh, Karnataka, Kerala, Tamil Nadu,Telangana)'],
+  ['Makha Shaka Flaming Hot Stix Farmley Pillow Pouch 32g- Ladi', 'UD Foods', 'Makhana_7-30207', 'EXCEPT(Andhra Pradesh, Karnataka, Kerala, Tamil Nadu,Telangana)'],
+  ['Makha Shaka Masala Stix Farmley Pillow Pouch 32g- Ladi', 'UD Foods', 'Makhana_7-30208', 'EXCEPT(Andhra Pradesh, Karnataka, Kerala, Tamil Nadu,Telangana)'],
+  ['Makha Shaka Tomato Stix Farmley Pillow Pouch 32g- Ladi', 'UD Foods', 'Makhana_7-30209', 'EXCEPT(Andhra Pradesh, Karnataka, Kerala, Tamil Nadu,Telangana)'],
+];
+
 const MASTER_TABLES = [
   { key:'pincode',  sheet:'Logistics Master _sheet',    name:'Logistics Master',
     cols:['Shipping Pincode','Facility City','Facility State','Zone','TYPE','Logistic Partner','STATUS'] },
@@ -512,6 +541,8 @@ const MASTER_TABLES = [
     cols:['customer_group','Customer','Dispatch_Status'], seed: PD_CLOSE_SEED },
   { key:'originPin', sheet:'Origin Pincodes',             name:'Origin Pincodes',
     cols:['Origin','Pincode','Latitude','Longitude'], seed: ORIGIN_PIN_SEED },
+  { key:'itemOrigin', sheet:'Item Origin',                name:'Item Origin',
+    cols:['Item_Name','Origin','Item_Code','Shipping State'], seed: ITEM_ORIGIN_SEED },
 ];
 
 /* A table declared with a `seed` starts populated from code when neither the
@@ -1097,6 +1128,33 @@ const STIX_STATE_ORIGIN_58 = {};
  'chandigarh','delhi','jammu and kashmir','ladakh','leh ladakh','bihar','jharkhand','odisha','orissa',
  'west bengal','arunachal pradesh','assam','manipur','meghalaya','mizoram','nagaland','sikkim','tripura']
   .forEach(k => { STIX_STATE_ORIGIN_58[k] = 'UD Foods'; });
+/* Condition 61: read the Item Origin master into { item code: [{origin, kind, states}] }.
+   Rows without an Item_Code, Origin or Shipping State are skipped and counted. */
+function buildItemOriginRules(rows) {
+  const map = {}; let skipped = 0, used = 0;
+  (rows || []).forEach(r => {
+    const code = nor(r['Item_Code']), org = String(r['Origin'] ?? '').trim(), st = normState58(r['Shipping State']);
+    if (!code && !org && !st) return;
+    const m = st.match(/^(among|except)\b\s*\(?([^)]*)\)?$/);
+    const kind = /^any\b/.test(st) || st === 'all' || st === 'all states' ? 'any' : m ? m[1] : 'among';
+    const states = kind === 'any' ? [] : (m ? m[2] : st).split(/[,;]/).map(x => x.trim()).filter(Boolean);
+    if (!code || !org || (kind !== 'any' && !states.length)) { skipped++; return; }
+    // Use the app's own spelling, so "rebela" or "CFA MUM" still finds its rates and lead time.
+    const known = ORIGIN_PIN_SEED.map(a => a[0]).find(k => canonOrigin(k) === canonOrigin(org));
+    (map[code] = map[code] || []).push({ origin: known || org, kind, states: new Set(states) });
+    used++;
+  });
+  return { map, skipped, used };
+}
+/* A row that names the state beats EXCEPT / ANY STATE; otherwise the first row wins. */
+function findItemOrigin(map, code, state) {
+  const list = map[nor(code)], st = normState58(state);
+  if (!list) return null;
+  const named = st && list.find(r => r.kind === 'among' && r.states.has(st));
+  if (named) return { origin: named.origin, named: true };
+  const wide = list.find(r => r.kind === 'any' || (r.kind === 'except' && st && !r.states.has(st)));
+  return wide ? { origin: wide.origin, named: false } : null;
+}
 /* Condition 54: is this remark the word "close", whatever its capitals, spaces or a stray dot? */
 const isCloseWord54 = v => typeof v === 'string' && v.toLowerCase().replace(/[\s.]+/g, '') === 'close';
 
@@ -1300,6 +1358,9 @@ async function run() {
     cfaRegionRows.filter(r => nor(r.CFA) === 'cfa ggn').map(r => nor(r['Shipping State'])).filter(Boolean));
   const CFA_BLR_STATES = new Set(
     cfaRegionRows.filter(r => nor(r.CFA) === 'cfa blr').map(r => nor(r['Shipping State'])).filter(Boolean));
+  const itemOrigin61 = buildItemOriginRules(masters ? masters.itemOrigin : seedRowsFor(MASTER_TABLES.find(t => t.key === 'itemOrigin')));
+  log(`Item Origin master: ${itemOrigin61.used} rows in use` + (itemOrigin61.skipped
+    ? ` | ${itemOrigin61.skipped} skipped: Item_Code, Origin and Shipping State are all needed` : ''), itemOrigin61.skipped ? 'info' : 'ok');
   const CFA_MUM_STATES = new Set(   // Condition 60
     cfaRegionRows.filter(r => nor(r.CFA) === 'cfa mum').map(r => nor(r['Shipping State'])).filter(Boolean));
 
@@ -1686,6 +1747,20 @@ async function run() {
     const stix58 = !!stixOrigin58;
     if (stix58) origin = stixOrigin58;
 
+    /* ── CONDITION 61: Item Origin master -> Origin by Item_Code and state ─────
+       ADDED 2026-12-23. The editable "Item Origin" master (Masters tab) sets the
+       Origin of the items it lists, for all customers. Items it does not list are
+       untouched. Addition only (user decision), so two earlier rules are kept:
+         - Stix (58) and 32g- Ladi (55) name their states, so an EXCEPT or ANY
+           STATE row does not change them; a row naming the state (Among) does.
+         - Sodexo (57) is never given a CFA.
+       Beats every other Origin rule, including yesterday's Origin (50), which the
+       export also skips for these rows. Runs before Day. */
+    const hit61 = findItemOrigin(itemOrigin61.map, itemCode, shipState);
+    const item61 = !!hit61 && (hit61.named || !(stix58 || rebela55))
+                && !(sodexo57 && /^cfa/i.test(hit61.origin));
+    if (item61) origin = hit61.origin;
+
     /* CONDITION 5: Day from Lead Time */
     const day = ltMap[nor(origin)+'||'+nor(shipState)] || 0;
 
@@ -1938,6 +2013,7 @@ async function run() {
       _sodexo57: sodexo57,
       _stix58: stix58,
       _mum60: mum60,
+      _item61: item61,
       _dispEDDSerial: dispEDDSerial,
       _apptSerial: apptSerial,
       _apptText: apptText,
@@ -3382,7 +3458,7 @@ async function exportToExcel() {
     /* Condition 55 rows keep the plain "Rebela" value: the rule beats yesterday's
        Origin, so the yesterday VLOOKUP must not be written over it. Same for
        Condition 57 (Sodexo) and Condition 58 (Stix) rows. */
-    if (outputRows[i]._yestOrigin && !outputRows[i]._rebela55 && !outputRows[i]._sodexo57 && !outputRows[i]._stix58 && !outputRows[i]._mum60) {
+    if (outputRows[i]._yestOrigin && !outputRows[i]._rebela55 && !outputRows[i]._sodexo57 && !outputRows[i]._stix58 && !outputRows[i]._mum60 && !outputRows[i]._item61) {
       const yoLit = String(outputRows[i].Origin || '').replace(/"/g, '""');
       const yoLook = `VLOOKUP(LOWER(${C('CC')}${r}),Yesterday!A$2:C$${yestRows+1},3,FALSE)`;
       ws[XLSX.utils.encode_cell({r:r-1, c:colIdx['Origin']})] =
